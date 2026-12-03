@@ -31,6 +31,20 @@ static int subdev_open(const char *dev) {
     return 0;
 }
 
+static double frame_mean(const uint8_t *f) {
+    size_t stride = (size_t)bpl;
+    double sum = 0; long n = 0;
+    for (int y = 0; y < H; y += 16) {
+        const uint8_t *row = f + (size_t)y * stride;
+        for (int x = 0; x < W; x += 16) {
+            size_t bit = (size_t)x * 10, byte = bit >> 3;
+            unsigned v = row[byte] | ((unsigned)row[byte + 1] << 8);
+            sum += (v >> (bit & 7)) & 0x3ff; n++;
+        }
+    }
+    return n ? sum/n : 0;
+}
+
 static int set_ctrl(int id, int val) {
     struct v4l2_control c;
     c.id = id; c.value = val;
@@ -116,35 +130,56 @@ static int grab(uint8_t **out) {
     return -1;
 }
 
+static int i2c_open_vcm(void) {
+    i2c_fd = open("/dev/i2c-0", O_RDWR);
+    if (i2c_fd < 0) { perror("/dev/i2c-0"); return -1; }
+    if (ioctl(i2c_fd, I2C_SLAVE, 0x0c) < 0) { perror("I2C_SLAVE"); return -1; }
+    return 0;
+}
+
+static int i2c_wr(uint8_t reg, uint8_t val) {
+    uint8_t b[2] = { reg, val };
+    struct i2c_msg m = { .addr = 0x0c, .flags = 0, .len = 2, .buf = b };
+    struct i2c_rdwr_ioctl_data d = { .msgs = &m, .nmsgs = 1 };
+    return ioctl(i2c_fd, I2C_RDWR, &d) < 0 ? -1 : 0;
+}
+
 int main(int argc, char **argv) {
     const char *video = "/dev/video6";
     const char *subdev = "/dev/v4l-subdev30";
     int exposures[8] = {800, 3400, 12000, 0, 0, 0, 0, 0};
-    int nexp = 3, gain = 64, vblank = 0;
+    int nexp = 3, gain = 64, vblank = 0, focus = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-d") && i + 1 < argc) video = argv[++i];
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) subdev = argv[++i];
         else if (!strcmp(argv[i], "-g") && i + 1 < argc) gain = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-b") && i + 1 < argc) vblank = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-f") && i + 1 < argc) focus = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "-x") && i + 1 < argc) {
             nexp = 0; char *t = argv[++i];
             while (*t && nexp < 8) { exposures[nexp++] = atoi(t); while (*t && *t != ',') t++; if (*t) t++; }
         }
     }
     if (subdev_open(subdev) < 0) return 2;
+    if (i2c_open_vcm() < 0) return 2;
     vfd = open(video, O_RDWR | O_NONBLOCK);
     if (vfd < 0) { perror(video); return 2; }
     if (video_setup() < 0) return 2;
     usleep(300000);
+    /* activar VCM (standby off) y fijar foco antes de exponer */
+    i2c_wr(0x02, 0x00);
+    if (focus >= 0) i2c_wr(0x00, (uint8_t)focus);
     set_ctrl(V4L2_CID_GAIN, gain);
     if (vblank > 0) set_ctrl(0x009e0901, vblank);
     for (int i = 0; i < nexp; i++) {
         uint8_t *frame; char path[128];
         if (set_ctrl(V4L2_CID_EXPOSURE, exposures[i]) < 0) printf("exposicion %d fallo\n", exposures[i]);
-        usleep(300000);
-        if (grab(&frame) < 0 || grab(&frame) < 0) { printf("sin frame para %d\n", exposures[i]); continue; }
+        struct v4l2_control gc = { .id = V4L2_CID_EXPOSURE };
+        ioctl(sfd, VIDIOC_G_CTRL, &gc);
+        usleep(700000);
+        for (int k = 0; k < 3; k++) if (grab(&frame) < 0) break;
         double v = sharpness(frame);
-        printf("exposicion=%d lapvar=%.2f\n", exposures[i], v);
+        printf("exposicion=%d (ctrl=%d) media=%.1f lapvar=%.2f\n", exposures[i], gc.value, frame_mean(frame), v);
         snprintf(path, sizeof path, "/tmp/expo-%d.raw", exposures[i]);
         FILE *f = fopen(path, "wb");
         if (f) { fwrite(frame, 1, fsize, f); fclose(f); printf("  guardado %s\n", path); }
