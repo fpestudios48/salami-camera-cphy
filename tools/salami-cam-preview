@@ -1,0 +1,33 @@
+#!/bin/sh
+# salami-cam-preview: preview continua RAW10 (JPEG 1024x768) y watchdog de salami-ui.
+PIDFILE=/run/salami-cam-preview.pid
+case "${1:-start}" in
+    start)
+        if pidof raw10preview >/dev/null 2>&1; then exit 0; fi
+        rm -f "$PIDFILE"
+        /usr/local/bin/salami-camara-prep >/dev/null 2>&1 || exit 2
+        setsid sh -c '
+            /usr/local/bin/raw10preview /dev/video6 16 >/dev/null 2>>/tmp/salami-cam-preview.log &
+            CP=$!
+            while kill -0 $CP 2>/dev/null; do
+                found=0; for c in /proc/[0-9]*/comm; do case "$(cat "$c" 2>/dev/null)" in salami-ui|salami-ui-bin) true;; *) false;; esac && found=1 && break; done
+                if [ "$found" = 0 ]; then kill -TERM $CP 2>/dev/null; break; fi
+                sleep 1
+            done
+            rm -f /run/salami-cam-preview.pid' >>/tmp/salami-cam-preview.log 2>&1 < /dev/null &
+        echo $! > "$PIDFILE"
+        sleep 1
+        for sd in /dev/v4l-subdev*; do
+            MAXG=$(v4l2-ctl -d "$sd" --list-ctrls 2>/dev/null | awk '/analogue_gain/{for(i=1;i<=NF;i++) if($i ~ /^max=/){sub("max=","",$i); print $i; exit}}')
+            if [ -n "$MAXG" ] && [ "$MAXG" -gt 100 ]; then
+                v4l2-ctl -d "$sd" -c exposure=${SALAMI_EXPOSURE:-1600},analogue_gain=${SALAMI_GAIN:-256} >>/tmp/salami-cam-preview.log 2>&1
+            fi
+        done
+        exit 0 ;;
+    stop)
+        if [ -f "$PIDFILE" ]; then PID=$(cat "$PIDFILE" 2>/dev/null); kill -TERM "-$PID" 2>/dev/null || kill "$PID" 2>/dev/null; fi
+        rm -f "$PIDFILE"
+        exit 0 ;;
+    status) [ -s /tmp/salami-preview.jpg ] && echo 1 || echo 0; exit 0 ;;
+    *) echo "uso: $0 start|stop|status" >&2; exit 2 ;;
+esac

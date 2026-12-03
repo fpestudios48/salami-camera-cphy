@@ -1,0 +1,22 @@
+== flasheando boot-cphy.img
+--- no soundcards ---
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Terminated
+-rw-r--r--    1 root     root             0 Dec  1 23:40 /tmp/frame_main.raw
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Traceback (most recent call last):
+  File "/path/to/salami/proyecto-salami/bin/raw10-to-png.py", line 42, in <module>
+    assert buf.size == h*w*10//8, (buf.size, h*w*10//8)
+           ^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (0, 15728640)
+== frame: /tmp/cam-main-cphy-script3.png (0 B)
+== restaurando #106
+                      SM8550-HDK

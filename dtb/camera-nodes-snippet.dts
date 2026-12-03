@@ -1,0 +1,213 @@
+/* salami-camera: habilitar CAMSS y CCI para probar la camara (sin sensores aun) */
+&camss {
+	status = "okay";
+};
+
+&cci0 {
+	status = "okay";
+};
+
+&cci1 {
+	status = "okay";
+};
+
+&cci2 {
+	status = "okay";
+};
+
+/* salami-flash: linterna trasera (PM8550 flash, LED0+LED1) */
+&pm8550_flash {
+    status = "okay";
+
+    led-0 {
+        function = LED_FUNCTION_FLASH;
+        color = <LED_COLOR_ID_WHITE>;
+        led-sources = <1>, <2>;
+        led-max-microamp = <500000>;
+        flash-max-microamp = <2000000>;
+        flash-max-timeout-us = <1280000>;
+        function-enumerator = <0>;
+    };
+};
+
+/* salami-camtest6: frontal S5K3P9 en CCI1 master1 (AON CCI, gpio208/209) */
+&vreg_l1b_1p8 { regulator-always-on; regulator-boot-on; };
+&vreg_l2b_3p0 { regulator-always-on; regulator-boot-on; };
+&apps_rsc {
+    regulators-6 {
+        compatible = "qcom,pm8010-rpmh-regulators";
+        qcom,pmic-id = "n";
+        vreg_l2n: ldo2 {
+            regulator-name = "vreg_l2n_1p104";
+            regulator-min-microvolt = <1104000>;
+            regulator-max-microvolt = <1200000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+        vreg_l4n: ldo4 {
+            regulator-name = "vreg_l4n_2p8";
+            regulator-min-microvolt = <2800000>;
+            regulator-max-microvolt = <3000000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+        vreg_l5n: ldo5 {
+            regulator-name = "vreg_l5n_1p8";
+            regulator-min-microvolt = <1800000>;
+            regulator-max-microvolt = <1800000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+    };
+};
+
+&tlmm {
+    cci1_1_default: cci1-1-default-state {
+        sda-pins { pins = "gpio208"; function = "aon_cci"; drive-strength = <6>; bias-pull-up; };
+        scl-pins { pins = "gpio209"; function = "aon_cci"; drive-strength = <6>; bias-pull-up; };
+    };
+    cci1_1_sleep: cci1-1-sleep-state {
+        sda-pins { pins = "gpio208"; function = "aon_cci"; drive-strength = <6>; bias-pull-down; };
+        scl-pins { pins = "gpio209"; function = "aon_cci"; drive-strength = <6>; bias-pull-down; };
+    };
+};
+
+&cci1 {
+    pinctrl-0 = <&cci1_0_default &cci1_1_default>;
+    pinctrl-1 = <&cci1_0_sleep &cci1_1_sleep>;
+
+    cci1_i2c1: i2c-bus@1 {
+        reg = <1>;
+        clock-frequency = <1000000>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        s5k3p9_t6: sensor@10 {
+            compatible = "samsung,s5k3p9";
+            reg = <0x10>;
+            clocks = <&camcc CAM_CC_MCLK4_CLK>;
+            assigned-clocks = <&camcc CAM_CC_MCLK4_CLK>;
+            assigned-clock-rates = <19200000>;
+            reset-gpios = <&tlmm 120 GPIO_ACTIVE_LOW>;
+            pinctrl-0 = <&cam4_default>;
+            pinctrl-names = "default";
+            vdda-supply = <&vreg_l4n>;
+            vddd-supply = <&vreg_l2n>;
+            vddio-supply = <&vreg_l5n>;
+            port {
+                cam_front6: endpoint {
+                    link-frequencies = /bits/ 64 <602500000>;
+                    remote-endpoint = <&csiphy4_ep6>;
+                };
+            };
+        };
+    };
+};
+
+&camss {
+    ports {
+        port@4 {
+            csiphy4_ep6: endpoint {
+                clock-lanes = <4>;
+                data-lanes = <0 1 2 3>;
+                remote-endpoint = <&cam_front6>;
+            };
+        };
+    };
+};
+
+/* salami-camtest7: railes del CSI PHY de CAMSS */
+&camss {
+    vdda-phy-supply = <&vreg_l1e_0p88>;
+    vdda-pll-supply = <&vreg_l3e_1p2>;
+};
+
+/* salami-camtest8: link-freq calculada 693 MHz para el frontal */
+&cci1_i2c1 {
+    sensor@10 {
+        port {
+            endpoint {
+                link-frequencies = /bits/ 64 <693000000>;
+            };
+        };
+    };
+};
+
+/* salami-camtest20: sensor principal IMX890 (solo probe/chip-ID; tabla y link-freq sin validar) */
+&apps_rsc {
+    regulators-7 {
+        compatible = "qcom,pm8010-rpmh-regulators";
+        qcom,pmic-id = "m";
+
+        vreg_l1m_1p104: ldo1 {
+            regulator-name = "vreg_l1m_1p104";
+            regulator-min-microvolt = <1104000>;
+            regulator-max-microvolt = <1104000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+
+        vreg_l3m_2p8: ldo3 {
+            regulator-name = "vreg_l3m_2p8";
+            regulator-min-microvolt = <2800000>;
+            regulator-max-microvolt = <2800000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+
+        vreg_l4m_2p8: ldo4 {
+            regulator-name = "vreg_l4m_2p8";
+            regulator-min-microvolt = <2800000>;
+            regulator-max-microvolt = <2800000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+
+        vreg_l5m_1p8: ldo5 {
+            regulator-name = "vreg_l5m_1p8";
+            regulator-min-microvolt = <1800000>;
+            regulator-max-microvolt = <1800000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+
+        vreg_l6m_2p8: ldo6 {
+            regulator-name = "vreg_l6m_2p8";
+            regulator-min-microvolt = <2800000>;
+            regulator-max-microvolt = <2800000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+    };
+};
+
+&cci0_i2c0 {
+    imx890: sensor@10 {
+        compatible = "sony,imx890";
+        reg = <0x10>;
+        clocks = <&camcc CAM_CC_MCLK2_CLK>;
+        assigned-clocks = <&camcc CAM_CC_MCLK2_CLK>;
+        assigned-clock-rates = <19200000>;
+        reset-gpios = <&tlmm 117 GPIO_ACTIVE_LOW>;
+        pinctrl-0 = <&cam2_default>;
+        pinctrl-names = "default";
+        cam_vana-supply = <&vreg_l3m_2p8>;
+        cam_v_custom1-supply = <&vreg_l5m_1p8>;
+        cam_vdig-supply = <&vreg_l1m_1p104>;
+        cam_vio-supply = <&vreg_l5n>;
+        cam_vaf-supply = <&vreg_l6m_2p8>;
+        cam_v_custom2-supply = <&vreg_l4m_2p8>;
+        port {
+            imx890_ep: endpoint {
+                clock-lanes = <4>;
+                data-lanes = <0 1 2 3>;
+                link-frequencies = /bits/ 64 <600000000>;
+                remote-endpoint = <&csiphy2_ep7>;
+            };
+        };
+    };
+};
+
+&camss {
+    ports {
+        port@2 {
+            csiphy2_ep7: endpoint {
+                clock-lanes = <4>;
+                data-lanes = <0 1 2 3>;
+                remote-endpoint = <&imx890_ep>;
+            };
+        };
+    };
+};

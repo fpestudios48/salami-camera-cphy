@@ -1,0 +1,59 @@
+#!/bin/sh
+# salami-foto: captura una foto del sensor principal (IMX890 por C-PHY) y genera un BMP.
+LOG=/tmp/salami-foto.log
+OUT=/home/Pictures/ultima.bmp
+mkdir -p /home/Pictures
+exec 2>>"$LOG"
+echo "== $(date -Is) captura" >>"$LOG"
+for p in $(pidof raw10preview); do kill -9 "$p" 2>/dev/null; done
+killall -9 salami-cam-raw 2>/dev/null
+sleep 1
+for m in qcom_camss imx890 s5k3p9 v4l2_cci videobuf2_v4l2 videobuf2_dma_sg videobuf2_memops videobuf2_common; do rmmod "$m" 2>/dev/null; done
+sleep 1
+if ! /usr/local/bin/salami-camara-prep; then echo "fallo preparacion" >>"$LOG"; echo "fallo preparacion"; exit 2; fi
+sleep 1
+CAPTURA_OK=0
+for INTENTO in 1 2 3; do
+    pkill -x raw10preview 2>/dev/null
+    killall salami-cam-raw 2>/dev/null
+    sleep 1
+    rm -f /tmp/live-foto.raw /tmp/foto.raw
+    ( v4l2-ctl -d /dev/video6 --stream-mmap --stream-count=8 --stream-to=/tmp/live-foto.raw >>"$LOG" 2>&1 ) &
+    CAP_PID=$!
+    sleep 0.25
+    for sd in /dev/v4l-subdev*; do
+        MAXG=$(v4l2-ctl -d "$sd" --list-ctrls 2>/dev/null | awk '/analogue_gain/{for(i=1;i<=NF;i++) if($i ~ /^max=/){sub("max=","",$i); print $i; exit}}')
+        if [ -n "$MAXG" ] && [ "$MAXG" -gt 100 ]; then
+            v4l2-ctl -d "$sd" -c exposure=${SALAMI_EXPOSURE:-1600},analogue_gain=${SALAMI_GAIN:-256} >>"$LOG" 2>&1
+        fi
+    done
+    wait $CAP_PID
+    if [ -s /tmp/live-foto.raw ] && [ "$(wc -c < /tmp/live-foto.raw)" -ge 15728640 ]; then
+        CAPTURA_OK=1
+        break
+    fi
+    echo "captura ocupada, reintento $INTENTO" >>"$LOG"
+done
+if [ "$CAPTURA_OK" != 1 ]; then
+    echo "fallo la captura" >>"$LOG"; echo "fallo captura"; exit 3
+fi
+if [ "${SALAMI_AVG:-0}" -gt 1 ] && [ -x /usr/local/bin/raw10avg ]; then
+    /usr/local/bin/raw10avg /tmp/live-foto.raw "${SALAMI_AVG}" /tmp/foto.raw >>"$LOG" 2>&1 || tail -c 15728640 /tmp/live-foto.raw > /tmp/foto.raw
+else
+    tail -c 15728640 /tmp/live-foto.raw > /tmp/foto.raw
+fi
+rm -f /tmp/live-foto.raw
+if [ ! -s /tmp/foto.raw ]; then echo "frame vacio" >>"$LOG"; echo "frame vacio"; exit 3; fi
+if ! /usr/local/bin/raw10bmp /tmp/foto.raw "$OUT.orig" 4096 3072 2 >>"$LOG" 2>&1; then
+    echo "fallo conversion" >>"$LOG"; echo "fallo conversion"; exit 4
+fi
+if python3 /usr/local/bin/rotate24 "$OUT.orig" "$OUT" -90 >>"$LOG" 2>&1; then
+    rm -f "$OUT.orig"
+else
+    mv -f "$OUT.orig" "$OUT"
+fi
+if [ -x /usr/local/bin/bmp-sanear ]; then
+    /usr/local/bin/bmp-sanear "$OUT" "$OUT.san" >>"$LOG" 2>&1 && mv -f "$OUT.san" "$OUT"
+fi
+cp -f "$OUT" "/home/Pictures/ultima-$(date +%Y%m%d-%H%M%S).bmp" 2>/dev/null || true
+echo "ok $OUT" >>"$LOG"; echo "ok"

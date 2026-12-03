@@ -1,0 +1,26 @@
+#!/bin/sh
+# salami-video: graba unos frames RAW10 y los empaqueta en AVI MJPEG.
+# Uso: salami-video [frames] [fps]
+if [ -r /usr/local/bin/salami-env.sh ]; then . /usr/local/bin/salami-env.sh; else export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/0}"; fi
+LOG=/tmp/salami-video.log
+OUTDIR=${SALAMI_VIDEOS_DIR:-/home/Videos}
+N=${1:-3}; FPS=${2:-10}
+mkdir -p "$OUTDIR"; exec 2>>"$LOG"
+echo "== $(date -Is) video $N frames" >>"$LOG"
+if ! /usr/local/bin/salami-camara-prep; then echo "fallo preparacion" >>"$LOG"; echo "fallo preparacion"; exit 2; fi
+rm -f /tmp/video.raw
+timeout 120 v4l2-ctl -d /dev/video6 --stream-mmap --stream-count="$N" --stream-to=/tmp/video.raw >>"$LOG" 2>&1
+[ -s /tmp/video.raw ] || { echo "frame vacio" >>"$LOG"; echo "frame vacio"; exit 3; }
+FS=15728640
+COUNT=$(( $(stat -c %s /tmp/video.raw) / FS ))
+[ "$COUNT" -gt 0 ] || { echo "sin frames completos" >>"$LOG"; echo "sin frames"; exit 3; }
+rm -f /tmp/vframe-*.raw /tmp/vframe-*.jpg
+i=0
+while [ "$i" -lt "$COUNT" ]; do
+    dd if=/tmp/video.raw of=/tmp/vframe-$i.raw bs=$FS skip=$i count=1 2>/dev/null
+    /usr/local/bin/raw10jpg /tmp/vframe-$i.raw /tmp/vframe-$i.jpg 4096 3072 80 >>"$LOG" 2>&1 || { echo "fallo jpg $i" >>"$LOG"; exit 4; }
+    i=$((i+1))
+done
+OUT="$OUTDIR/video-$(date +%Y%m%d-%H%M%S).avi"
+python3 /usr/local/bin/mkavi.py "$OUT" "$FPS" /tmp/vframe-*.jpg >>"$LOG" 2>&1 || { echo "fallo avi" >>"$LOG"; exit 5; }
+echo "ok $OUT" >>"$LOG"; echo "ok $OUT"

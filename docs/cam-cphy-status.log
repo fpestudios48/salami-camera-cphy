@@ -1,0 +1,51 @@
+== 2026-12-02T11:30:17+01:00 cphy status test
+Linux (none) 7.3.0-rc5-salami-dirty #229 SMP PREEMPT Wed Dec  2 11:06:08 CET 2026 aarch64 Linux
+--- no soundcards ---
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Terminated
+stream_rc=143 bytes=0
+== dmesg
+[   16.512224] qcom-camss acb7000.isp: csiphy2 lanes_enable (cphy_phy=2)
+[   16.512243] qcom-camss acb7000.isp: cphy v212: phy=2 rate=2800 mbps lane_en=0x2a
+[   16.512536] qcom-camss acb7000.isp: cphy v212: 1000=0000000e 1014=0000002a 1018=00000001 101c=0000007a
+[   16.513825] imx890 0-0010: rail 0 cam_vana enable=0
+[   16.516461] imx890 0-0010: rail 1 cam_v_custom1 enable=0
+[   16.519476] imx890 0-0010: rail 2 cam_vdig enable=0
+[   16.522633] imx890 0-0010: rail 3 cam_vio enable=0
+[   16.525670] imx890 0-0010: rail 4 cam_vaf enable=0
+[   16.528677] imx890 0-0010: rail 5 cam_v_custom2 enable=0
+[   16.530229] imx890 0-0010: gpio reset 0...
+[   16.530247] imx890 0-0010: gpio reset ok
+[   16.530256] imx890 0-0010: clk enable...
+[   16.530290] imx890 0-0010: clk ret=0
+[   16.543234] imx890 0-0010: stream: rpm=0
+[   16.726253] imx890 0-0010: stream: multi_reg=0
+[   16.731914] imx890 0-0010: set_ctrl exp=1608 gain=0 ret=0
+[   16.731950] imx890 0-0010: stream: ctrl_setup=0
+[   16.741702] imx890 0-0010: stream: mode_select=0
+[   16.824667] qcom-camss acb7000.isp: csiphy2 irq_count=1049 ctrl0=0000000e lane_en=0000002a glbl=00000000
+[   16.824798] qcom-camss acb7000.isp: csiphy2 lane0 status: 00000000 00000000 00000000 00000000 00000000
+[   16.824814] qcom-camss acb7000.isp: csiphy2 lane1 status: 00000000 00000000 00000000 00000000 00000000
+[   16.824829] qcom-camss acb7000.isp: csiphy2 lane2 status: 00000000 00000000 00000000 00000000 00000000
+[   16.824844] qcom-camss acb7000.isp: csiphy2 lane3 status: 00000000 00000000 00000000 00000000 00000000
+[   16.824856] qcom-camss acb7000.isp: csiphy2 3ph status0: 00000006 00000006 00000006
+[   16.824868] qcom-camss acb7000.isp: csiphy2 3ph status1: 00000000 00000000 00000000
+[   16.824879] qcom-camss acb7000.isp: csiphy2 3ph status2: 00000000 00000000 00000000
+[   16.824891] qcom-camss acb7000.isp: csiphy2 3ph status3: 00000000 00000000 00000000
+[   16.824902] qcom-camss acb7000.isp: csiphy2 3ph status4: 00000000 00000000 00000000
+[   16.824913] qcom-camss acb7000.isp: csiphy2 3ph status5: 00000000 00000000 00000000
+[   16.824924] qcom-camss acb7000.isp: csiphy2 3ph status6: 00000000 00000000 00000000
+[   16.824936] qcom-camss acb7000.isp: csiphy2 3ph status7: 00000000 00000000 00000000
+done
+== restaurar
+ 0 [SM8550HDK      ]: sm8550 - SM8550-HDK
+                      SM8550-HDK
+== fin 2026-12-02T11:31:29+01:00

@@ -1,0 +1,8 @@
+#!/bin/sh
+# salami-fotos-list: lista las fotos disponibles para la galeria.
+OUT=/run/salami-fotos; TMP=/run/salami-fotos.tmp
+{ ls -t /home/Pictures/ultima.bmp /home/Pictures/ultima-*.bmp 2>/dev/null | head -24; } | while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    printf "%s|%s\n" "$f" "$(basename "$f")"
+done > "$TMP"
+mv -f "$TMP" "$OUT"

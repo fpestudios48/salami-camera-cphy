@@ -1,0 +1,24 @@
+== 2026-12-02T12:08:03+01:00 cphy validate 1500
+--- no soundcards ---
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[PHONE_IP]:2222' (ED25519) to the list of known hosts.
+single1 bytes=15728640
+single2 bytes=15728640
+single3 bytes=15728640
+multi bytes=47185920
+f178efcbb6708213cfec91c3041fc4b33c8c2a4a5272cc0964ef765141c0af7a  /tmp/f1.raw
+done
+-rw-r--r-- 1 speed speed 15728640 dic  2 12:08 /tmp/frame_1500.raw
+f178efcbb6708213cfec91c3041fc4b33c8c2a4a5272cc0964ef765141c0af7a  /tmp/frame_1500.raw
+raw min/max/mean/p1/p50/p99/p999: 60.0 1023.0 88.4 64.0 79.0 228.0 1023.0
+png: /tmp/frame_1500.png (1200, 900)
+== restaurar
+                      SM8550-HDK
+== fin 2026-12-02T12:09:13+01:00

@@ -1,0 +1,34 @@
+#!/bin/sh
+# salami-camara-prep: carga los modulos de camara y prepara el media graph (C-PHY).
+# Exit 0 si todo esta listo; 2 si no hay modulos; 3 si falla el media graph.
+LOG=${SALAMI_CAMARA_LOG:-/tmp/salami-camara-prep.log}
+M=""
+for cand in "/lib/modules/$(uname -r)/extra/cphy" "/lib/modules/$(uname -r)/extra/cam"; do
+    [ -f "$cand/qcom-camss.ko" ] && M="$cand" && break
+done
+[ -z "$M" ] && { echo "sin modulos de camara" >>"$LOG"; exit 2; }
+for m in videobuf2-common videobuf2-memops videobuf2-dma-sg videobuf2-v4l2; do
+    [ -f "$M/$m.ko" ] && insmod "$M/$m.ko" 2>>"$LOG"
+done
+[ -f "$M/v4l2-cci.ko" ] && insmod "$M/v4l2-cci.ko" 2>>"$LOG"
+[ -f "$M/s5k3p9.ko" ] && insmod "$M/s5k3p9.ko" 2>>"$LOG"
+[ -f "$M/imx890.ko" ] && insmod "$M/imx890.ko" detect_mode=1 probe_stop=99 2>>"$LOG"
+[ -f "$M/qcom-camss.ko" ] && insmod "$M/qcom-camss.ko" cphy_phy=2 cphy_rate=1500 2>>"$LOG"
+sleep 2
+media-ctl -d /dev/media0 -l '"msm_csiphy2":1->"msm_csid2":0[1]' >>"$LOG" 2>&1
+media-ctl -d /dev/media0 -l '"msm_csid2":1->"msm_vfe2_rdi0":0[1]' >>"$LOG" 2>&1
+for e in '"imx890 0-0010":0' '"msm_csiphy2":0' '"msm_csiphy2":1' '"msm_csid2":0' '"msm_csid2":1' '"msm_vfe2_rdi0":0'; do
+    media-ctl -d /dev/media0 -V "${e}[fmt:SRGGB10_1X10/4096x3072]" >>"$LOG" 2>&1
+done
+v4l2-ctl -d /dev/video6 --set-fmt-video=width=4096,height=3072,pixelformat=pRAA >>"$LOG" 2>&1
+for sd in /dev/v4l-subdev*; do
+    if v4l2-ctl -d "$sd" --list-ctrls 2>/dev/null | grep -q "exposure"; then
+        MAXG=$(v4l2-ctl -d "$sd" --list-ctrls 2>/dev/null | awk '/analogue_gain/{for(i=1;i<=NF;i++) if($i ~ /^max=/){sub("max=","",$i); print $i; exit}}')
+        if [ -n "$MAXG" ] && [ "$MAXG" -gt 100 ]; then
+            v4l2-ctl -d "$sd" -c exposure=3400,analogue_gain=128 >>"$LOG" 2>&1
+        else
+            v4l2-ctl -d "$sd" -c exposure=2500,analogue_gain=8 >>"$LOG" 2>&1
+        fi
+    fi
+done
+exit 0

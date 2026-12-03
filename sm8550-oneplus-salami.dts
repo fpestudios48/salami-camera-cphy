@@ -1,0 +1,1258 @@
+/dts-v1/;
+#include <dt-bindings/clock/qcom,rpmh.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/clock/qcom,sm8550-camcc.h>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include "sm8550.dtsi"
+#include "pm8550.dtsi"
+#include "pm8550b.dtsi"
+#define PMK8550VE_SID 5
+#include "pm8550ve.dtsi"
+#include "pm8550vs.dtsi"
+#include "pmk8550.dtsi"
+/ {
+chassis-type = "handset";
+compatible = "oneplus,salami", "qcom,sm8550";
+model = "OnePlus 11 5G (salami)";
+qcom,board-id = <0x10008 0>;
+qcom,msm-id = <519 0x10000>, <536 0x10000>, <519 0x20000>, <536 0x20000>;
+
+aliases {
+    serial0 = &uart7;
+};
+
+chosen {
+    stdout-path = "serial0:115200n8";
+};
+
+gpio-keys {
+    compatible = "gpio-keys";
+    pinctrl-0 = <&key_vol_down_default>;
+    pinctrl-names = "default";
+
+    key-vol-down {
+        debounce-interval = <15>;
+        gpios = <&pm8550_gpios 6 GPIO_ACTIVE_LOW>;
+        label = "Volume down";
+        linux,code = <KEY_VOLUMEDOWN>;
+        wakeup-source;
+    };
+};
+
+wcd938x: audio-codec {
+    compatible = "qcom,wcd9385-codec";
+
+    pinctrl-names = "default";
+    pinctrl-0 = <&wcd_default>;
+
+    qcom,micbias1-microvolt = <2700000>;
+    qcom,micbias2-microvolt = <2700000>;
+    qcom,micbias3-microvolt = <2700000>;
+    qcom,micbias4-microvolt = <2700000>;
+    qcom,mbhc-buttons-vthreshold-microvolt = <75000 150000 237000 500000 500000 500000 500000 500000>;
+    qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
+    qcom,mbhc-headphone-vthreshold-microvolt = <50000>;
+    qcom,rx-device = <&wcd_rx>;
+    qcom,tx-device = <&wcd_tx>;
+
+    reset-gpios = <&tlmm 108 GPIO_ACTIVE_LOW>;
+
+    vdd-buck-supply = <&vreg_l15b_1p8>;
+    vdd-rxtx-supply = <&vreg_l15b_1p8>;
+    vdd-io-supply = <&vreg_l15b_1p8>;
+    vdd-mic-bias-supply = <&vreg_bob1>;
+
+    #sound-dai-cells = <1>;
+};
+
+sound {
+    compatible = "qcom,sm8550-sndcard", "qcom,sm8450-sndcard";
+    /* salami: el driver de tarjeta es snd-sc8280xp (HDK); usar su tplg. */
+    model = "SM8550-HDK";
+
+    audio-routing = "IN1_HPHL", "HPHL_OUT",
+            "IN2_HPHR", "HPHR_OUT",
+            "AMIC1", "MIC BIAS1",
+            "AMIC2", "MIC BIAS2",
+            "AMIC3", "MIC BIAS3",
+            "AMIC4", "MIC BIAS3",
+            "AMIC5", "MIC BIAS3",
+            "TX SWR_INPUT0", "ADC1_OUTPUT",
+            "TX SWR_INPUT1", "ADC2_OUTPUT",
+            "TX SWR_INPUT0", "ADC3_OUTPUT",
+            "TX SWR_INPUT1", "ADC4_OUTPUT";
+
+    wcd-playback-dai-link {
+        link-name = "WCD Playback";
+
+        cpu {
+            sound-dai = <&q6apmbedai RX_CODEC_DMA_RX_0>;
+        };
+
+        codec {
+            sound-dai = <&wcd938x 0>, <&swr1 0>, <&lpass_rxmacro 0>;
+        };
+
+        platform {
+            sound-dai = <&q6apm>;
+        };
+    };
+
+    wcd-capture-dai-link {
+        link-name = "WCD Capture";
+
+        cpu {
+            sound-dai = <&q6apmbedai TX_CODEC_DMA_TX_3>;
+        };
+
+        codec {
+            sound-dai = <&wcd938x 1>, <&swr2 0>, <&lpass_txmacro 0>;
+        };
+
+        platform {
+            sound-dai = <&q6apm>;
+        };
+    };
+
+    va-dai-link {
+        link-name = "VA Capture";
+
+        cpu {
+            sound-dai = <&q6apmbedai TX_CODEC_DMA_TX_3>;
+        };
+
+        codec {
+            sound-dai = <&lpass_vamacro 0>;
+        };
+
+        platform {
+            sound-dai = <&q6apm>;
+        };
+    };
+};
+
+oplus_mem: memory {
+    ddr_device_type = <0x08>;
+    device_type = "memory";
+    reg = <0x00 0x80000000 0x00 0xe00000 0x00 0x811d0000 0x00 0x56e30000 0x00 0xd8140000 0x00 0x20000 0x00 0xd8800000 0x00 0x00 0x00 0xe1bb0000 0x00 0x1e450000 0x08 0x80000000 0x00 0x35700000 0x08 0xc0000000 0x01 0x40000000 0x0a 0x00 0x02 0x00>;
+};
+
+pmic-glink {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    compatible = "qcom,sm8550-pmic-glink", "qcom,pmic-glink";
+    orientation-gpios = <&tlmm 11 GPIO_ACTIVE_HIGH>;
+
+    connector@0 {
+        compatible = "usb-c-connector";
+        data-role = "dual";
+        power-role = "dual";
+        reg = <0>;
+
+        ports {
+            #address-cells = <1>;
+            #size-cells = <0>;
+
+            port@0 {
+                reg = <0>;
+
+                pmic_glink_hs_in: endpoint {
+                    remote-endpoint = <&usb_1_dwc3_hs>;
+                };
+            };
+
+            port@1 {
+                reg = <1>;
+
+                pmic_glink_ss_in: endpoint {
+                    remote-endpoint = <&usb_dp_qmpphy_out>;
+                };
+            };
+        };
+    };
+};
+
+reserved-memory {
+    bootloader_log_mem: bootloader-log-mem@a7605000 {
+        no-map;
+        reg = <0x00 0xa7605000 0x00 0x8000>;
+    };
+    chipinfo-region@81cf4000 {
+        no-map;
+        reg = <0x00 0x81cf4000 0x00 0x1000>;
+    };
+
+    llcc-lpi-region@ff800000 {
+        no-map;
+        reg = <0x00 0xff800000 0x00 0x600000>;
+    };
+
+    oem-vm-post-region@fcd04000 {
+        no-map;
+        reg = <0x00 0xfcd04000 0x00 0xfc000>;
+    };
+
+    oem-vm-pre-region@f80ee000 {
+        no-map;
+        reg = <0x00 0xf80ee000 0x00 0x312000>;
+    };
+
+    ramoops@bffdc0000 {
+        compatible = "ramoops";
+        console-size = <0x40000>;
+        no-map;
+        pmsg-size = <0x200000>;
+        mem-type = <2>;
+        reg = <0xb 0xffdc0000 0x0 0x240000>;
+    };
+};
+
+bootloader-log {
+    compatible = "oplus,bootloader-log", "bootloader_log";
+    linux,contiguous-region = <&bootloader_log_mem>;
+};
+
+vph_pwr: vph-pwr-regulator {
+    compatible = "regulator-fixed";
+    regulator-always-on;
+    regulator-boot-on;
+    regulator-max-microvolt = <3700000>;
+    regulator-min-microvolt = <3700000>;
+    regulator-name = "vph_pwr";
+};
+
+vreg_tp_2v8: tp-2v8-regulator {
+    compatible = "regulator-fixed";
+    enable-active-high;
+    gpio = <&tlmm 10 GPIO_ACTIVE_HIGH>;
+    pinctrl-0 = <&ts_2v8_en_default>;
+    pinctrl-names = "default";
+    regulator-max-microvolt = <3008000>;
+    regulator-min-microvolt = <3008000>;
+    regulator-name = "vreg_tp_2v8";
+};
+
+wcn7850-pmu {
+    bt-enable-gpios = <&tlmm 81 GPIO_ACTIVE_HIGH>;
+    compatible = "qcom,wcn7850-pmu";
+    pinctrl-0 = <&wlan_en_default>, <&bt_en_default>, <&sw_ctrl_default>, <&pmk8550_sleep_clk>;
+    pinctrl-names = "default";
+    vdd-supply = <&vreg_s5g_0p8>;
+    vddaon-supply = <&vreg_s2g_0p8>;
+    vdddig-supply = <&vreg_s4e_0p9>;
+    vddio-supply = <&vreg_l15b_1p8>;
+    vddio1p2-supply = <&vreg_l3e_1p2>;
+    vddrfa1p2-supply = <&vreg_s4g_1p3>;
+    vddrfa1p8-supply = <&vreg_s6g_1p8>;
+    wlan-enable-gpios = <&tlmm 80 GPIO_ACTIVE_HIGH>;
+
+    regulators {
+        vreg_pmu_rfa_cmn: ldo0 {
+            regulator-name = "vreg_pmu_rfa_cmn";
+        };
+
+        vreg_pmu_aon_0p59: ldo1 {
+            regulator-name = "vreg_pmu_aon_0p59";
+        };
+
+        vreg_pmu_wlcx_0p8: ldo2 {
+            regulator-name = "vreg_pmu_wlcx_0p8";
+        };
+
+        vreg_pmu_wlmx_0p85: ldo3 {
+            regulator-name = "vreg_pmu_wlmx_0p85";
+        };
+
+        vreg_pmu_btcmx_0p85: ldo4 {
+            regulator-name = "vreg_pmu_btcmx_0p85";
+        };
+
+        vreg_pmu_rfa_0p8: ldo5 {
+            regulator-name = "vreg_pmu_rfa_0p8";
+        };
+
+        vreg_pmu_rfa_1p2: ldo6 {
+            regulator-name = "vreg_pmu_rfa_1p2";
+        };
+
+        vreg_pmu_rfa_1p8: ldo7 {
+            regulator-name = "vreg_pmu_rfa_1p8";
+        };
+
+        vreg_pmu_pcie_0p9: ldo8 {
+            regulator-name = "vreg_pmu_pcie_0p9";
+        };
+
+        vreg_pmu_pcie_1p8: ldo9 {
+            regulator-name = "vreg_pmu_pcie_1p8";
+        };
+    };
+
+    /*
+     * Vendor voltages for the module supplies while the WLAN module is
+     * powered.  Taken from the factory device tree (chip_cfg for the
+     * WCN7850, supported-id 0x1107); the power sequencing driver rounds
+     * each value up to the next voltage the PMIC can generate.
+     */
+    wlan-vreg-voltages {
+        vdd = <1000000>;
+        vddaon = <980000>;
+        vdddig = <950000>;
+        vddrfa1p2 = <1350000>;
+        vddrfa1p8 = <1900000>;
+    };
+};
+};
+
+&apps_rsc {
+    regulators-0 {
+        compatible = "qcom,pm8550-rpmh-regulators";
+        qcom,pmic-id = "b";
+        vdd-bob1-supply = <&vph_pwr>;
+        vdd-bob2-supply = <&vph_pwr>;
+        vdd-l1-l4-l10-supply = <&vreg_s6g_1p8>;
+        vdd-l11-supply = <&vreg_s4g_1p3>;
+        vdd-l12-supply = <&vreg_s6g_1p8>;
+        vdd-l15-supply = <&vreg_s6g_1p8>;
+        vdd-l17-supply = <&vreg_bob2>;
+        vdd-l2-l13-l14-supply = <&vreg_bob1>;
+        vdd-l3-supply = <&vreg_s4g_1p3>;
+        vdd-l5-l16-supply = <&vreg_bob1>;
+        vdd-l6-l7-supply = <&vreg_bob1>;
+        vdd-l8-l9-supply = <&vreg_bob1>;
+
+        vreg_bob1: bob1 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <3960000>;
+            regulator-min-microvolt = <3296000>;
+            regulator-name = "vreg_bob1";
+        };
+
+        vreg_bob2: bob2 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <3960000>;
+            regulator-min-microvolt = <2720000>;
+            regulator-name = "vreg_bob2";
+        };
+
+        vreg_l1b_1p8: ldo1 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1800000>;
+            regulator-min-microvolt = <1800000>;
+            regulator-name = "vreg_l1b_1p8";
+        };
+
+        vreg_l11b_1p2: ldo11 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1504000>;
+            regulator-min-microvolt = <1200000>;
+            regulator-name = "vreg_l11b_1p2";
+        };
+
+        vreg_l12b_1p8: ldo12 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1800000>;
+            regulator-min-microvolt = <1800000>;
+            regulator-name = "vreg_l12b_1p8";
+        };
+
+        vreg_l13b_3p2: ldo13 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <3200000>;
+            regulator-min-microvolt = <3200000>;
+            regulator-name = "vreg_l13b_3p2";
+        };
+
+        vreg_l14b_3p2: ldo14 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <3200000>;
+            regulator-min-microvolt = <2800000>;
+            regulator-name = "vreg_l14b_3p2";
+        };
+
+        vreg_l15b_1p8: ldo15 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1800000>;
+            regulator-min-microvolt = <1800000>;
+            regulator-name = "vreg_l15b_1p8";
+        };
+
+        vreg_l16b_2p8: ldo16 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <2800000>;
+            regulator-min-microvolt = <2800000>;
+            regulator-name = "vreg_l16b_2p8";
+        };
+
+        vreg_l17b_2p5: ldo17 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <2504000>;
+            regulator-min-microvolt = <2504000>;
+            regulator-name = "vreg_l17b_2p5";
+        };
+
+        vreg_l2b_3p0: ldo2 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <3008000>;
+            regulator-min-microvolt = <3008000>;
+            regulator-name = "vreg_l2b_3p0";
+        };
+
+        vreg_l4b_1p8: ldo4 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1800000>;
+            regulator-min-microvolt = <1800000>;
+            regulator-name = "vreg_l4b_1p8";
+        };
+
+        vreg_l5b_3p1: ldo5 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <3104000>;
+            regulator-min-microvolt = <3104000>;
+            regulator-name = "vreg_l5b_3p1";
+        };
+
+        vreg_l6b_1p8: ldo6 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <3008000>;
+            regulator-min-microvolt = <1800000>;
+            regulator-name = "vreg_l6b_1p8";
+        };
+
+        vreg_l7b_1p8: ldo7 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <3008000>;
+            regulator-min-microvolt = <1800000>;
+            regulator-name = "vreg_l7b_1p8";
+        };
+
+        vreg_l8b_1p8: ldo8 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <3008000>;
+            regulator-min-microvolt = <1800000>;
+            regulator-name = "vreg_l8b_1p8";
+        };
+
+        vreg_l9b_2p9: ldo9 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <3008000>;
+            regulator-min-microvolt = <2960000>;
+            regulator-name = "vreg_l9b_2p9";
+        };
+    };
+
+    regulators-1 {
+        compatible = "qcom,pm8550vs-rpmh-regulators";
+        qcom,pmic-id = "c";
+        vdd-l3-supply = <&vreg_s4e_0p9>;
+
+        vreg_l3c_0p91: ldo3 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <912000>;
+            regulator-min-microvolt = <880000>;
+            regulator-name = "vreg_l3c_0p9";
+        };
+    };
+
+    regulators-2 {
+        compatible = "qcom,pm8550vs-rpmh-regulators";
+        qcom,pmic-id = "d";
+        vdd-l1-supply = <&vreg_s4e_0p9>;
+
+        vreg_l1d_0p88: ldo1 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <920000>;
+            regulator-min-microvolt = <880000>;
+            regulator-name = "vreg_l1d_0p88";
+        };
+    };
+
+    regulators-3 {
+        compatible = "qcom,pm8550vs-rpmh-regulators";
+        qcom,pmic-id = "e";
+        vdd-l1-supply = <&vreg_s4e_0p9>;
+        vdd-l2-supply = <&vreg_s4e_0p9>;
+        vdd-l3-supply = <&vreg_s4g_1p3>;
+        vdd-s4-supply = <&vph_pwr>;
+        vdd-s5-supply = <&vph_pwr>;
+
+        vreg_l1e_0p88: ldo1 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <880000>;
+            regulator-min-microvolt = <880000>;
+            regulator-name = "vreg_l1e_0p88";
+        };
+
+        vreg_l2e_0p9: ldo2 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <970000>;
+            regulator-min-microvolt = <904000>;
+            regulator-name = "vreg_l2e_0p9";
+        };
+
+        vreg_l3e_1p2: ldo3 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1200000>;
+            regulator-min-microvolt = <1200000>;
+            regulator-name = "vreg_l3e_1p2";
+        };
+
+        vreg_s4e_0p9: smps4 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <984000>;
+            regulator-min-microvolt = <904000>;
+            regulator-name = "vreg_s4e_0p9";
+        };
+
+        vreg_s5e_1p1: smps5 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1120000>;
+            regulator-min-microvolt = <1080000>;
+            regulator-name = "vreg_s5e_1p1";
+        };
+    };
+
+    regulators-4 {
+        compatible = "qcom,pm8550ve-rpmh-regulators";
+        qcom,pmic-id = "f";
+        vdd-l1-supply = <&vreg_s4e_0p9>;
+        vdd-l2-supply = <&vreg_s4e_0p9>;
+        vdd-l3-supply = <&vreg_s4e_0p9>;
+        vdd-s4-supply = <&vph_pwr>;
+
+        vreg_l1f_0p9: ldo1 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <912000>;
+            regulator-min-microvolt = <912000>;
+            regulator-name = "vreg_l1f_0p9";
+        };
+
+        vreg_l2f_0p88: ldo2 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <912000>;
+            regulator-min-microvolt = <880000>;
+            regulator-name = "vreg_l2f_0p88";
+        };
+
+        vreg_l3f_0p91: ldo3 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <912000>;
+            regulator-min-microvolt = <880000>;
+            regulator-name = "vreg_l3f_0p91";
+        };
+
+        vreg_s4f_0p5: smps4 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <700000>;
+            regulator-min-microvolt = <500000>;
+            regulator-name = "vreg_s4f_0p5";
+        };
+    };
+
+    regulators-5 {
+        compatible = "qcom,pm8550vs-rpmh-regulators";
+        qcom,pmic-id = "g";
+        vdd-l1-supply = <&vreg_s4g_1p3>;
+        vdd-l2-supply = <&vreg_s4g_1p3>;
+        vdd-l3-supply = <&vreg_s4g_1p3>;
+        vdd-s1-supply = <&vph_pwr>;
+        vdd-s2-supply = <&vph_pwr>;
+        vdd-s4-supply = <&vph_pwr>;
+        vdd-s5-supply = <&vph_pwr>;
+        vdd-s6-supply = <&vph_pwr>;
+
+        vreg_l1g_1p2: ldo1 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1200000>;
+            regulator-min-microvolt = <1200000>;
+            regulator-name = "vreg_l1g_1p2";
+        };
+
+        vreg_l2g_1p2: ldo2 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1200000>;
+            regulator-min-microvolt = <1200000>;
+            regulator-name = "vreg_l2g_1p2";
+        };
+
+        vreg_l3g_1p2: ldo3 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1200000>;
+            regulator-min-microvolt = <1200000>;
+            regulator-name = "vreg_l3g_1p2";
+        };
+
+        vreg_s1g_1p2: smps1 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1300000>;
+            regulator-min-microvolt = <1200000>;
+            regulator-name = "vreg_s1g_1p2";
+        };
+
+        vreg_s2g_0p8: smps2 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <980000>;
+            regulator-min-microvolt = <976000>;
+            regulator-name = "vreg_s2g_0p8";
+        };
+
+        vreg_s4g_1p3: smps4 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1352000>;
+            regulator-min-microvolt = <1200000>;
+            regulator-name = "vreg_s4g_1p3";
+        };
+
+        vreg_s5g_0p8: smps5 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <1000000>;
+            regulator-min-microvolt = <940000>;
+            regulator-name = "vreg_s5g_0p8";
+        };
+
+        vreg_s6g_1p8: smps6 {
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+            regulator-max-microvolt = <2000000>;
+            regulator-min-microvolt = <1800000>;
+            regulator-name = "vreg_s6g_1p8";
+        };
+    };
+};
+
+&gpu {
+    status = "okay";
+};
+
+&gpu_zap_shader {
+    firmware-name = "qcom/sm8550/oneplus/salami/a740_zap.mbn";
+};
+
+&pm8550_gpios {
+    key_vol_down_default: key-vol-down-active-state {
+        bias-pull-up;
+        function = "normal";
+        input-enable;
+        output-disable;
+        pins = "gpio6";
+        power-source = <1>;
+    };
+};
+
+&pmk8550_gpios {
+    pmk8550_sleep_clk: sleep-clk-state {
+        bias-disable;
+        function = "func1";
+        input-disable;
+        output-enable;
+        pins = "gpio3";
+        power-source = <0>;
+    };
+};
+
+&pmk8550_sdam_2 {
+    rtc_offset: rtc-offset@bc {
+        reg = <0xbc 0x4>;
+    };
+};
+
+&pmk8550_rtc {
+    nvmem-cells = <&rtc_offset>;
+    nvmem-cell-names = "offset";
+    status = "okay";
+};
+
+&tlmm {
+    bt_en_default: bt-en-default-state {
+        bias-disable;
+        drive-strength = <16>;
+        function = "gpio";
+        pins = "gpio81";
+    };
+
+    wcd_default: wcd-reset-n-active-state {
+        pins = "gpio108";
+        function = "gpio";
+        drive-strength = <16>;
+        bias-disable;
+        output-low;
+    };
+
+    wlan_en_default: wlan-en-default-state {
+        bias-pull-down;
+        drive-strength = <8>;
+        function = "gpio";
+        pins = "gpio80";
+    };
+
+    sw_ctrl_default: sw-ctrl-default-state {
+        bias-pull-down;
+        function = "gpio";
+        pins = "gpio82";
+    };
+};
+
+&pm8550b_eusb2_repeater {
+    vdd18-supply = <&vreg_l15b_1p8>;
+    vdd3-supply = <&vreg_l5b_3p1>;
+};
+
+&pm8550vs_c {
+    status = "okay";
+};
+
+&pm8550vs_d {
+    status = "okay";
+};
+
+&pm8550vs_e {
+    status = "okay";
+};
+
+&pm8550vs_g {
+    status = "okay";
+};
+
+&pon_pwrkey {
+    status = "okay";
+};
+
+&pon_resin {
+    linux,code = <KEY_VOLUMEUP>;
+    status = "okay";
+};
+
+&pcie0 {
+    /*
+     * qcom_pcie_config_sid_1_9_0() in this kernel still parses iommu-map as
+     * 4-cell entries, but the generic sm8550.dtsi uses 5-cell (SID mask)
+     * entries.  The mismatch breaks the BDF->SID table: the WCN7850 falls
+     * back to the default SID and its MSIs are dropped.  Keep the 4-cell
+     * format here until the driver understands #iommu-cells = <2>.
+     */
+    iommu-map = <0x0   &apps_smmu 0x1400 0x1>,
+                <0x100 &apps_smmu 0x1401 0x1>;
+    perst-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
+    pinctrl-0 = <&pcie0_default_state>;
+    pinctrl-names = "default";
+    status = "okay";
+    wake-gpios = <&tlmm 96 GPIO_ACTIVE_HIGH>;
+};
+
+&pcie0_port0 {
+    wifi@0 {
+        compatible = "pci17cb,1107";
+        reg = <0x10000 0x0 0x0 0x0 0x0>;
+        status = "okay";
+        /* placeholder locally-administered MAC; replace with the label MAC if found */
+        local-mac-address = [7a 7a 7a 7a 7a 7a];
+        vddaon-supply = <&vreg_pmu_aon_0p59>;
+        vddpcie0p9-supply = <&vreg_pmu_pcie_0p9>;
+        vddpcie1p8-supply = <&vreg_pmu_pcie_1p8>;
+        vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
+        vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+        vddrfa1p8-supply = <&vreg_pmu_rfa_1p8>;
+        vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
+        vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
+        vddwlmx-supply = <&vreg_pmu_wlmx_0p85>;
+    };
+};
+
+&pcie0_phy {
+    status = "okay";
+    vdda-phy-supply = <&vreg_l1e_0p88>;
+    vdda-pll-supply = <&vreg_l3e_1p2>;
+};
+
+&pcie1 {
+    perst-gpios = <&tlmm 97 GPIO_ACTIVE_LOW>;
+    pinctrl-0 = <&pcie1_default_state>;
+    pinctrl-names = "default";
+    status = "disabled";
+    wake-gpios = <&tlmm 99 GPIO_ACTIVE_HIGH>;
+};
+
+&pcie1_phy {
+    status = "disabled";
+    vdda-phy-supply = <&vreg_l3c_0p91>;
+    vdda-pll-supply = <&vreg_l3e_1p2>;
+    vdda-qref-supply = <&vreg_l1e_0p88>;
+};
+
+&remoteproc_adsp {
+    /* The OTA ships the split PIL layout (mdt + bXX), not a single mbn. */
+    firmware-name = "qcom/sm8550/oneplus/salami/adsp.mdt", "qcom/sm8550/oneplus/salami/adsp_dtb.mdt";
+    status = "okay";
+};
+
+&remoteproc_cdsp {
+    firmware-name = "qcom/sm8550/oneplus/salami/cdsp.mdt", "qcom/sm8550/oneplus/salami/cdsp_dtb.mdt";
+    status = "okay";
+};
+
+&remoteproc_mpss {
+    firmware-name = "qcom/sm8550/oneplus/salami/modem.mdt", "qcom/sm8550/oneplus/salami/modem_dtb.mdt";
+    status = "okay";
+};
+
+&ipa {
+    firmware-name = "qcom/sm8550/oneplus/salami/ipa_fws.mdt";
+    status = "okay";
+};
+
+&sleep_clk {
+    clock-frequency = <32764>;
+};
+
+&tlmm {
+    gpio-reserved-ranges = <32 8>;
+};
+
+&uart7 {
+    status = "okay";
+};
+
+&ufs_mem_hc {
+    reset-gpios = <&tlmm 210 GPIO_ACTIVE_LOW>;
+    status = "okay";
+    vcc-max-microamp = <1300000>;
+    vcc-supply = <&vreg_l17b_2p5>;
+    vccq-max-microamp = <1200000>;
+    vccq-supply = <&vreg_l1g_1p2>;
+    vdd-hba-supply = <&vreg_l3g_1p2>;
+};
+
+&ufs_mem_phy {
+    status = "okay";
+    vdda-phy-supply = <&vreg_l1d_0p88>;
+    vdda-pll-supply = <&vreg_l3e_1p2>;
+};
+
+&usb_1 {
+    status = "okay";
+};
+
+&usb_1_dwc3_hs {
+    remote-endpoint = <&pmic_glink_hs_in>;
+};
+
+&usb_1_hsphy {
+    phys = <&pm8550b_eusb2_repeater>;
+    status = "okay";
+    vdd-supply = <&vreg_l1e_0p88>;
+    vdda12-supply = <&vreg_l3e_1p2>;
+};
+
+&usb_dp_qmpphy {
+    status = "okay";
+    vdda-phy-supply = <&vreg_l3f_0p91>;
+    vdda-pll-supply = <&vreg_l3e_1p2>;
+};
+
+&usb_dp_qmpphy_out {
+    remote-endpoint = <&pmic_glink_ss_in>;
+};
+
+&xo_board {
+    clock-frequency = <76800000>;
+};
+
+&qupv3_id_0 {
+    status = "okay";
+};
+
+&qupv3_id_1 {
+    status = "okay";
+};
+
+&uart14 {
+    status = "okay";
+
+    bluetooth {
+        compatible = "qcom,wcn7850-bt";
+        local-bd-address = [ 5a 5a 5a 5a 5a 5a ];
+        max-speed = <3200000>;
+        vddaon-supply = <&vreg_pmu_aon_0p59>;
+        vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
+        vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+        vddrfa1p8-supply = <&vreg_pmu_rfa_1p8>;
+        vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
+        vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
+        vddwlmx-supply = <&vreg_pmu_wlmx_0p85>;
+    };
+};
+
+&i2c4 {
+    clock-frequency = <400000>;
+    status = "okay";
+
+    touchscreen@4b {
+        compatible = "syna,s3908";
+        interrupt-parent = <&tlmm>;
+        interrupts = <25 IRQ_TYPE_LEVEL_LOW>;
+        pinctrl-0 = <&ts_int_default>, <&ts_reset_default>;
+        pinctrl-names = "default";
+        reg = <0x4b>;
+        reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
+        vdd-supply = <&vreg_l4b_1p8>;
+        avdd-supply = <&vreg_tp_2v8>;
+        wakeup-source;
+    };
+};
+
+&i2c0 {
+    clock-frequency = <400000>;
+    status = "okay";
+
+    nfc@28 {
+        compatible = "nxp,nxp-nci-i2c";
+        enable-gpios = <&tlmm 30 GPIO_ACTIVE_HIGH>;
+        firmware-gpios = <&tlmm 59 GPIO_ACTIVE_HIGH>;
+        interrupt-parent = <&tlmm>;
+        interrupts = <55 IRQ_TYPE_EDGE_RISING>;
+        reg = <0x28>;
+    };
+};
+
+&tlmm {
+    sde_dsi_active: sde-dsi-active-state {
+        bias-disable;
+        drive-strength = <8>;
+        function = "gpio";
+        pins = "gpio133";
+    };
+
+    sde_dsi_suspend: sde-dsi-suspend-state {
+        bias-pull-down;
+        drive-strength = <2>;
+        function = "gpio";
+        pins = "gpio133";
+    };
+
+    sde_te: sde-te-state {
+        bias-pull-down;
+        drive-strength = <2>;
+        function = "mdp_vsync";
+        pins = "gpio86";
+    };
+
+    ts_2v8_en_default: ts-2v8-en-default-state {
+        bias-disable;
+        drive-strength = <2>;
+        function = "gpio";
+        pins = "gpio10";
+    };
+
+    ts_int_default: ts-int-default-state {
+        bias-pull-up;
+        drive-strength = <8>;
+        function = "gpio";
+        input-enable;
+        pins = "gpio25";
+    };
+
+    ts_reset_default: ts-reset-default-state {
+        bias-disable;
+        drive-strength = <8>;
+        function = "gpio";
+        pins = "gpio24";
+    };
+};
+
+&mdss {
+    status = "okay";
+};
+
+&dispcc {
+    status = "okay";
+};
+
+&mdss_dsi0 {
+    status = "okay";
+    vdda-supply = <&vreg_l3e_1p2>;
+
+    panel@0 {
+        compatible = "samsung,amb670yf07-cs";
+        pinctrl-0 = <&sde_dsi_active>, <&sde_te>;
+        pinctrl-1 = <&sde_dsi_suspend>, <&sde_te>;
+        pinctrl-names = "default", "sleep";
+        reg = <0>;
+        reset-gpios = <&tlmm 133 GPIO_ACTIVE_LOW>;
+        vci-supply = <&vreg_l13b_3p2>;
+        vddio-supply = <&vreg_l12b_1p8>;
+        clocks = <&rpmhcc RPMH_DIV_CLK1>;
+        clock-names = "div_clk";
+        vout-gpios = <&tlmm 90 GPIO_ACTIVE_HIGH>;
+
+        port {
+            panel0_in: endpoint {
+                remote-endpoint = <&mdss_dsi0_out>;
+            };
+        };
+    };
+};
+
+&mdss_dsi0_out {
+    data-lanes = <0 1 2 3>;
+    remote-endpoint = <&panel0_in>;
+};
+
+&mdss_dsi0_phy {
+    status = "okay";
+    vdds-supply = <&vreg_l1e_0p88>;
+};
+
+&adspslpi_mem {
+    reg = <0x00 0x9ea00000 0x00 0x4880000>;
+};
+
+&i2c9 {
+    clock-frequency = <400000>;
+    status = "okay";
+
+    /* alert slider hall sensors (tri-state key) */
+    hall_up: hall-sensor@19 {
+        compatible = "oplus,hall-ist8801,up";
+        reg = <0x19>;
+        vdd-supply = <&vreg_l2b_3p0>;
+        vio-supply = <&vreg_l1b_1p8>;
+    };
+
+    hall_down: hall-sensor@18 {
+        compatible = "oplus,hall-ist8801,down";
+        reg = <0x18>;
+        vdd-supply = <&vreg_l2b_3p0>;
+        vio-supply = <&vreg_l1b_1p8>;
+    };
+};
+
+&swr1 {
+    status = "okay";
+
+    /* WCD9385 RX */
+    wcd_rx: codec@0,4 {
+        compatible = "sdw20217010d00";
+        reg = <0 4>;
+        qcom,rx-port-mapping = <1 2 3 4 5>;
+    };
+};
+
+&swr2 {
+    status = "okay";
+
+    /* WCD9385 TX */
+    wcd_tx: codec@0,3 {
+        compatible = "sdw20217010d00";
+        reg = <0 3>;
+        qcom,tx-port-mapping = <2 2 3 4>;
+    };
+};
+
+
+/*
+ * ABL no rellena el nodo de memoria: sm8550.dtsi lo deja a cero esperando un
+ * cargador que lo parchee (U-Boot), y este cargador no lo hace. Sin esto el
+ * kernel arranca sin RAM y muere antes de imprimir nada (medido 2026-11-02).
+ * El mapa está copiado tal cual del arbol que pasa el cargador en un arranque
+ * de Android de este movil de 16 GB (/sys/firmware/fdt -> /memory/reg).
+ */
+&{/memory@a0000000} {
+	reg = <0x00 0x80000000 0x00 0xe00000>,
+	      <0x00 0x811d0000 0x00 0x56e30000>,
+	      <0x00 0xd8140000 0x00 0x20000>,
+	      <0x00 0xd8800000 0x00 0x00>,
+	      <0x00 0xe1bb0000 0x00 0x1e450000>,
+	      <0x08 0x80000000 0x00 0x35700000>,
+	      <0x08 0xc0000000 0x01 0x40000000>,
+	      <0x0a 0x00000000 0x02 0x00000000>;
+};
+
+/* salami-camera: habilitar CAMSS y CCI para probar la camara (sin sensores aun) */
+&camss {
+	status = "okay";
+};
+
+&cci0 {
+	status = "okay";
+};
+
+&cci1 {
+	status = "okay";
+};
+
+&cci2 {
+	status = "okay";
+};
+
+/* salami-flash: linterna trasera (PM8550 flash, LED0+LED1) */
+&pm8550_flash {
+    status = "okay";
+
+    led-0 {
+        function = LED_FUNCTION_FLASH;
+        color = <LED_COLOR_ID_WHITE>;
+        led-sources = <1>, <2>;
+        led-max-microamp = <500000>;
+        flash-max-microamp = <2000000>;
+        flash-max-timeout-us = <1280000>;
+        function-enumerator = <0>;
+    };
+};
+
+/* salami-camtest6: frontal S5K3P9 en CCI1 master1 (AON CCI, gpio208/209) */
+&vreg_l1b_1p8 { regulator-always-on; regulator-boot-on; };
+&vreg_l2b_3p0 { regulator-always-on; regulator-boot-on; };
+&apps_rsc {
+    regulators-6 {
+        compatible = "qcom,pm8010-rpmh-regulators";
+        qcom,pmic-id = "n";
+        vreg_l2n: ldo2 {
+            regulator-name = "vreg_l2n_1p104";
+            regulator-min-microvolt = <1104000>;
+            regulator-max-microvolt = <1200000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+        vreg_l4n: ldo4 {
+            regulator-name = "vreg_l4n_2p8";
+            regulator-min-microvolt = <2800000>;
+            regulator-max-microvolt = <3000000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+        vreg_l5n: ldo5 {
+            regulator-name = "vreg_l5n_1p8";
+            regulator-min-microvolt = <1800000>;
+            regulator-max-microvolt = <1800000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+    };
+};
+
+&tlmm {
+    cci1_1_default: cci1-1-default-state {
+        sda-pins { pins = "gpio208"; function = "aon_cci"; drive-strength = <6>; bias-pull-up; };
+        scl-pins { pins = "gpio209"; function = "aon_cci"; drive-strength = <6>; bias-pull-up; };
+    };
+    cci1_1_sleep: cci1-1-sleep-state {
+        sda-pins { pins = "gpio208"; function = "aon_cci"; drive-strength = <6>; bias-pull-down; };
+        scl-pins { pins = "gpio209"; function = "aon_cci"; drive-strength = <6>; bias-pull-down; };
+    };
+};
+
+&cci1 {
+    pinctrl-0 = <&cci1_0_default &cci1_1_default>;
+    pinctrl-1 = <&cci1_0_sleep &cci1_1_sleep>;
+
+    cci1_i2c1: i2c-bus@1 {
+        reg = <1>;
+        clock-frequency = <1000000>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        s5k3p9_t6: sensor@10 {
+            compatible = "samsung,s5k3p9";
+            reg = <0x10>;
+            clocks = <&camcc CAM_CC_MCLK4_CLK>;
+            assigned-clocks = <&camcc CAM_CC_MCLK4_CLK>;
+            assigned-clock-rates = <19200000>;
+            reset-gpios = <&tlmm 120 GPIO_ACTIVE_LOW>;
+            pinctrl-0 = <&cam4_default>;
+            pinctrl-names = "default";
+            vdda-supply = <&vreg_l4n>;
+            vddd-supply = <&vreg_l2n>;
+            vddio-supply = <&vreg_l5n>;
+            port {
+                cam_front6: endpoint {
+                    link-frequencies = /bits/ 64 <602500000>;
+                    remote-endpoint = <&csiphy4_ep6>;
+                };
+            };
+        };
+    };
+};
+
+&camss {
+    ports {
+        port@4 {
+            csiphy4_ep6: endpoint {
+                clock-lanes = <4>;
+                data-lanes = <0 1 2 3>;
+                remote-endpoint = <&cam_front6>;
+            };
+        };
+    };
+};
+
+/* salami-camtest7: railes del CSI PHY de CAMSS */
+&camss {
+    vdda-phy-supply = <&vreg_l1e_0p88>;
+    vdda-pll-supply = <&vreg_l3e_1p2>;
+};
+
+/* salami-camtest8: link-freq calculada 693 MHz para el frontal */
+&cci1_i2c1 {
+    sensor@10 {
+        port {
+            endpoint {
+                link-frequencies = /bits/ 64 <693000000>;
+            };
+        };
+    };
+};
+
+/* salami-camtest20: sensor principal IMX890 (solo probe/chip-ID; tabla y link-freq sin validar) */
+&apps_rsc {
+    regulators-7 {
+        compatible = "qcom,pm8010-rpmh-regulators";
+        qcom,pmic-id = "m";
+
+        vreg_l1m_1p104: ldo1 {
+            regulator-name = "vreg_l1m_1p104";
+            regulator-min-microvolt = <1104000>;
+            regulator-max-microvolt = <1104000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+
+        vreg_l3m_2p8: ldo3 {
+            regulator-name = "vreg_l3m_2p8";
+            regulator-min-microvolt = <2800000>;
+            regulator-max-microvolt = <2800000>;
+            regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+        };
+    };
+};
+
+&cci0_i2c0 {
+    imx890: sensor@1a {
+        compatible = "sony,imx890";
+        reg = <0x1a>;
+        clocks = <&camcc CAM_CC_MCLK2_CLK>;
+        assigned-clocks = <&camcc CAM_CC_MCLK2_CLK>;
+        assigned-clock-rates = <19200000>;
+        reset-gpios = <&tlmm 117 GPIO_ACTIVE_LOW>;
+        pinctrl-0 = <&cam2_default>;
+        pinctrl-names = "default";
+        avdd-supply = <&vreg_l3m_2p8>;
+        dvdd-supply = <&vreg_l1m_1p104>;
+        dovdd-supply = <&vreg_l5n>;
+        port {
+            imx890_ep: endpoint {
+                clock-lanes = <4>;
+                data-lanes = <0 1 2 3>;
+                link-frequencies = /bits/ 64 <600000000>;
+                remote-endpoint = <&csiphy2_ep7>;
+            };
+        };
+    };
+};
+
+&camss {
+    ports {
+        port@2 {
+            csiphy2_ep7: endpoint {
+                clock-lanes = <4>;
+                data-lanes = <0 1 2 3>;
+                remote-endpoint = <&imx890_ep>;
+            };
+        };
+    };
+};

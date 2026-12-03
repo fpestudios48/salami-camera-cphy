@@ -1,0 +1,4 @@
+The kernel source files in this directory (CAMSS CSIPHY/CSID and IMX890 driver)
+are licensed under the GNU General Public License v2.0 only (GPL-2.0), matching
+the Linux kernel. The documentation and device-tree snippet are provided under
+the same terms unless stated otherwise.
