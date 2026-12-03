@@ -15,7 +15,7 @@ link plus the Samsung S5K3P9 front sensor, on Linux v7.3-rc5.
 
 - `patches/`: six patches against v7.3-rc5 for CAMSS C-PHY, CSID gen3 and IMX890.
 - `dtb/`: camera overlay and daily-kernel DTB recipe.
-- `tools/`: preview, photo/video, RAW converters, denoise and test helpers.
+- `tools/`: preview, photo/video, converters (`raw10pipe`: BLC/WB/CCM/gamma), denoise and tests.
 - `docs/`: capture evidence, limits and the daily-kernel notes.
 
 ## Build

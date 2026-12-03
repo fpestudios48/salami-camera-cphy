@@ -4,7 +4,7 @@ CC ?= gcc
 CFLAGS ?= -O2 -Wall -Wextra
 PREFIX ?= /usr/local
 
-BINS = raw10bmp raw10jpg raw10preview raw10avg bmp-sanear
+BINS = raw10bmp raw10jpg raw10pipe raw10preview raw10avg bmp-sanear
 SCRIPTS = salami-foto salami-snapshot salami-cam-preview salami-video salami-fotos-list
 
 all: $(BINS)
@@ -13,6 +13,8 @@ raw10bmp: raw10bmp.c raw10.h
 	$(CC) $(CFLAGS) -o $@ $< -lm
 raw10jpg: raw10jpg.c raw10.h
 	$(CC) $(CFLAGS) -o $@ $< -ljpeg -lm
+raw10pipe: raw10pipe.c raw10.h
+	$(CC) $(CFLAGS) -o $@ $< -lm
 raw10preview: raw10preview.c raw10.h
 	$(CC) $(CFLAGS) -o $@ $< -ljpeg -lm
 raw10avg: raw10avg.c
