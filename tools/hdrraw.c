@@ -1,0 +1,160 @@
+/* hdrraw.c: fusion HDR en dominio de radiancia desde varios RAW10 con distinta exposicion.
+ * Uso: hdrraw out.bmp w h expo1,expo2,... raw1 raw2 ... [--black N] [--wb R,G,B]
+ *       [--ccm m0..m8] [--gamma G] [--tone FILE] [--clip N]
+ * Fusiona por canal tras demosaico: radiancia = (pixel - negro) / expo.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+#include <math.h>
+#include "raw10.h"
+
+static int W, H;
+static inline int clip8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
+
+static int raw_get(const uint8_t *buf, size_t bufsz, int y, int x, int black) {
+    uint16_t px[4];
+    if (y < 0) y = 0; if (y >= H) y = H-1;
+    if (x < 0) x = 0; if (x >= W) x = W-1;
+    size_t p = (size_t)y*W + x;
+    r10_unpack(buf, bufsz, p/4, px);
+    int v = (int)px[p%4] - black;
+    return v < 0 ? 0 : v;
+}
+
+/* demosaico bilineal RGGB */
+static void demosaico(const uint8_t *buf, size_t bufsz, int black, float *R, float *G, float *B) {
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        int v = raw_get(buf, bufsz, y, x, black);
+        float r, g, b;
+        int ey = !(y&1), ex = !(x&1);
+        if (ey && ex) {
+            r = v;
+            g = (raw_get(buf,bufsz,y-1,x,black)+raw_get(buf,bufsz,y+1,x,black)+raw_get(buf,bufsz,y,x-1,black)+raw_get(buf,bufsz,y,x+1,black))/4.0f;
+            b = (raw_get(buf,bufsz,y-1,x-1,black)+raw_get(buf,bufsz,y-1,x+1,black)+raw_get(buf,bufsz,y+1,x-1,black)+raw_get(buf,bufsz,y+1,x+1,black))/4.0f;
+        } else if (!ey && !ex) {
+            b = v;
+            g = (raw_get(buf,bufsz,y-1,x,black)+raw_get(buf,bufsz,y+1,x,black)+raw_get(buf,bufsz,y,x-1,black)+raw_get(buf,bufsz,y,x+1,black))/4.0f;
+            r = (raw_get(buf,bufsz,y-1,x-1,black)+raw_get(buf,bufsz,y-1,x+1,black)+raw_get(buf,bufsz,y+1,x-1,black)+raw_get(buf,bufsz,y+1,x+1,black))/4.0f;
+        } else {
+            g = v;
+            if (ey) { r = (raw_get(buf,bufsz,y,x-1,black)+raw_get(buf,bufsz,y,x+1,black))/2.0f; b = (raw_get(buf,bufsz,y-1,x,black)+raw_get(buf,bufsz,y+1,x,black))/2.0f; }
+            else { b = (raw_get(buf,bufsz,y,x-1,black)+raw_get(buf,bufsz,y,x+1,black))/2.0f; r = (raw_get(buf,bufsz,y-1,x,black)+raw_get(buf,bufsz,y+1,x,black))/2.0f; }
+        }
+        size_t i = (size_t)y*W + x; R[i]=r; G[i]=g; B[i]=b;
+    }
+}
+
+static int cargar_tono(const char *path, float *lut, int n) {
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    float xs[512], ys[512]; int k = 0;
+    while (k < 512 && fscanf(f, " %f , %f ,", &xs[k], &ys[k]) == 2) k++;
+    fclose(f);
+    if (k < 2) return -1;
+    for (int i = 0; i < n; i++) {
+        float x = (float)i/(n-1), y;
+        if (x <= xs[0]) y = ys[0];
+        else if (x >= xs[k-1]) y = ys[k-1];
+        else { int j=1; while (j<k && xs[j]<x) j++; float t=(x-xs[j-1])/(xs[j]-xs[j-1]); y=ys[j-1]+t*(ys[j]-ys[j-1]); }
+        lut[i]=y;
+    }
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 6) { fprintf(stderr, "uso: %s out.bmp w h expo1,expo2,... raw1 raw2 ... [opciones]\n", argv[0]); return 2; }
+    const char *out = argv[1];
+    W = atoi(argv[2]); H = atoi(argv[3]);
+    float expos[16]; int nexp = 0;
+    { char *t = argv[4]; while (*t && nexp<16) { expos[nexp++] = (float)atof(t); while (*t && *t != ',') t++; if (*t) t++; } }
+    int nraw = 0;
+    while (5 + nraw < argc && strncmp(argv[5 + nraw], "--", 2)) nraw++;
+    if (nraw != nexp) { fprintf(stderr, "expos (%d) y raws (%d) no coinciden\n", nexp, nraw); return 2; }
+    int black = 4; float wr=1, wg=1, wb=1, gamma=2.2f;
+    float ccm[9] = {1,0,0, 0,1,0, 0,0,1};
+    const char *tonefile = NULL;
+    for (int a = 5 + nraw; a < argc; a++) {
+        if (!strcmp(argv[a], "--black") && a+1<argc) black = atoi(argv[++a]);
+        else if (!strcmp(argv[a], "--wb") && a+1<argc) sscanf(argv[++a], "%f,%f,%f", &wr,&wg,&wb);
+        else if (!strcmp(argv[a], "--ccm") && a+1<argc) sscanf(argv[++a], "%f,%f,%f,%f,%f,%f,%f,%f,%f", &ccm[0],&ccm[1],&ccm[2],&ccm[3],&ccm[4],&ccm[5],&ccm[6],&ccm[7],&ccm[8]);
+        else if (!strcmp(argv[a], "--gamma") && a+1<argc) gamma = (float)atof(argv[++a]);
+        else if (!strcmp(argv[a], "--tone") && a+1<argc) tonefile = argv[++a];
+    }
+    size_t npix = (size_t)W*H;
+    uint8_t **bufs = calloc(nraw, sizeof(uint8_t*));
+    size_t *sizes = calloc(nraw, sizeof(size_t));
+    for (int i = 0; i < nraw; i++) {
+        if (r10_read(argv[5+i], &bufs[i], &sizes[i])) { fprintf(stderr, "no leo %s\n", argv[5+i]); return 1; }
+        if (sizes[i] < npix*10/8) { fprintf(stderr, "raw corto %s\n", argv[5+i]); return 1; }
+    }
+    float maxexpo = 0;
+    for (int i = 0; i < nraw; i++) if (expos[i] > maxexpo) maxexpo = expos[i];
+    float *accR = calloc(npix, sizeof(float));
+    float *accG = calloc(npix, sizeof(float));
+    float *accB = calloc(npix, sizeof(float));
+    float *wsum = calloc(npix, sizeof(float));
+    for (int i = 0; i < nraw; i++) {
+        float *R = malloc(npix*sizeof(float)), *G = malloc(npix*sizeof(float)), *B = malloc(npix*sizeof(float));
+        demosaico(bufs[i], sizes[i], black, R, G, B);
+        for (size_t k = 0; k < npix; k++) {
+            float v = R[k] > G[k] ? (R[k] > B[k] ? R[k] : B[k]) : (G[k] > B[k] ? G[k] : B[k]);
+            /* validez: evitar saturados (>1000) y muy oscuros; peso suave */
+            float w = 1.0f;
+            if (v > 1000.0f) w = 0.0f;
+            else if (v > 900.0f) w = (1000.0f - v) / 100.0f;
+            else if (v < 16.0f) w = 0.0f;
+            else if (v < 64.0f) w = (v - 16.0f) / 48.0f;
+            /* preferir las exposiciones largas cuando son validas (mejor SNR) */
+            w *= expos[i] / maxexpo;
+            if (w <= 0.0f) continue;
+            accR[k] += w * R[k] / expos[i];
+            accG[k] += w * G[k] / expos[i];
+            accB[k] += w * B[k] / expos[i];
+            wsum[k] += w;
+        }
+        free(R); free(G); free(B);
+    }
+    for (size_t k = 0; k < npix; k++) if (wsum[k] > 0) { accR[k]/=wsum[k]; accG[k]/=wsum[k]; accB[k]/=wsum[k]; }
+    /* normalizar por percentil 99.9 de radiancia maxima */
+    size_t paso = npix/200000; if (!paso) paso = 1;
+    float *mu = malloc(200000*sizeof(float)); size_t m = 0;
+    for (size_t k = 0; k < npix && m < 200000; k += paso) {
+        float v = accR[k]; if (accG[k] > v) v = accG[k]; if (accB[k] > v) v = accB[k];
+        mu[m++] = v;
+    }
+    qsort(mu, m, sizeof(float), r10_cmpf);
+    float white = mu[(size_t)(0.999*(m?m-1:0))];
+    if (white < 1e-6f) white = 1.0f;
+    free(mu);
+    float tonelut[1024]; int usatono = 0;
+    if (tonefile) usatono = cargar_tono(tonefile, tonelut, 1024) == 0;
+    int fila = (W*3+3)&~3; size_t imgsz = (size_t)fila*H;
+    unsigned char *pix = calloc(imgsz,1);
+    for (int y = 0; y < H; y++) {
+        unsigned char *dst = pix + (size_t)(H-1-y)*fila;
+        for (int x = 0; x < W; x++) {
+            size_t k = (size_t)y*W + x;
+            float r = accR[k]/white*wr, g = accG[k]/white*wg, b = accB[k]/white*wb;
+            float rr = ccm[0]*r+ccm[1]*g+ccm[2]*b, gg = ccm[3]*r+ccm[4]*g+ccm[5]*b, bb = ccm[6]*r+ccm[7]*g+ccm[8]*b;
+            rr = rr<0?0:(rr>1?1:rr); gg = gg<0?0:(gg>1?1:gg); bb = bb<0?0:(bb>1?1:bb);
+            if (usatono) { rr = tonelut[(int)(rr*1023)]; gg = tonelut[(int)(gg*1023)]; bb = tonelut[(int)(bb*1023)]; }
+            else { rr = powf(rr,1.0f/gamma); gg = powf(gg,1.0f/gamma); bb = powf(bb,1.0f/gamma); }
+            dst[x*3+0] = clip8((int)(bb*255+0.5f));
+            dst[x*3+1] = clip8((int)(gg*255+0.5f));
+            dst[x*3+2] = clip8((int)(rr*255+0.5f));
+        }
+    }
+    FILE *f = fopen(out, "wb");
+    if (!f) { perror("fopen"); return 1; }
+    unsigned char hdr[54]={0}; hdr[0]='B'; hdr[1]='M';
+    uint32_t fsz=54+(uint32_t)imgsz; memcpy(hdr+2,&fsz,4);
+    uint32_t off=54; memcpy(hdr+10,&off,4); uint32_t hs=40; memcpy(hdr+14,&hs,4);
+    int32_t ww=W, hh=H; memcpy(hdr+18,&ww,4); memcpy(hdr+22,&hh,4);
+    uint16_t planes=1,bpp=24; memcpy(hdr+26,&planes,2); memcpy(hdr+28,&bpp,2);
+    uint32_t imsz=(uint32_t)imgsz; memcpy(hdr+34,&imsz,4);
+    fwrite(hdr,1,54,f); fwrite(pix,1,imgsz,f); fclose(f);
+    printf("hdrraw %dx%d %d exposiciones -> %s\n", W,H,nraw,out);
+    return 0;
+}
