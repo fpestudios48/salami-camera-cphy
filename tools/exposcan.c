@@ -144,17 +144,25 @@ static int i2c_wr(uint8_t reg, uint8_t val) {
     return ioctl(i2c_fd, I2C_RDWR, &d) < 0 ? -1 : 0;
 }
 
+static int i2c_wr16(uint16_t reg, uint16_t val) {
+    uint8_t b[4] = { (uint8_t)(reg >> 8), (uint8_t)(reg & 0xff), (uint8_t)(val >> 8), (uint8_t)(val & 0xff) };
+    struct i2c_msg m = { .addr = 0x10, .flags = 0, .len = 4, .buf = b };
+    struct i2c_rdwr_ioctl_data d = { .msgs = &m, .nmsgs = 1 };
+    return ioctl(i2c_fd, I2C_RDWR, &d) < 0 ? -1 : 0;
+}
+
 int main(int argc, char **argv) {
     const char *video = "/dev/video6";
     const char *subdev = "/dev/v4l-subdev30";
     int exposures[8] = {800, 3400, 12000, 0, 0, 0, 0, 0};
-    int nexp = 3, gain = 64, vblank = 0, focus = -1;
+    int nexp = 3, gain = 64, vblank = 0, focus = -1, direct = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-d") && i + 1 < argc) video = argv[++i];
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) subdev = argv[++i];
         else if (!strcmp(argv[i], "-g") && i + 1 < argc) gain = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-b") && i + 1 < argc) vblank = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-f") && i + 1 < argc) focus = (int)strtol(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "-D")) direct = 1;
         else if (!strcmp(argv[i], "-x") && i + 1 < argc) {
             nexp = 0; char *t = argv[++i];
             while (*t && nexp < 8) { exposures[nexp++] = atoi(t); while (*t && *t != ',') t++; if (*t) t++; }
@@ -173,11 +181,13 @@ int main(int argc, char **argv) {
     if (vblank > 0) set_ctrl(0x009e0901, vblank);
     for (int i = 0; i < nexp; i++) {
         uint8_t *frame; char path[128];
-        if (set_ctrl(V4L2_CID_EXPOSURE, exposures[i]) < 0) printf("exposicion %d fallo\n", exposures[i]);
+        if (direct) {
+            if (i2c_wr16(0x0202, (uint16_t)exposures[i]) < 0) printf("exp directa %d fallo\n", exposures[i]);
+        } else if (set_ctrl(V4L2_CID_EXPOSURE, exposures[i]) < 0) printf("exposicion %d fallo\n", exposures[i]);
         struct v4l2_control gc = { .id = V4L2_CID_EXPOSURE };
         ioctl(sfd, VIDIOC_G_CTRL, &gc);
-        usleep(700000);
-        for (int k = 0; k < 3; k++) if (grab(&frame) < 0) break;
+        usleep(1500000);
+        for (int k = 0; k < 8; k++) if (grab(&frame) < 0) break;
         double v = sharpness(frame);
         printf("exposicion=%d (ctrl=%d) media=%.1f lapvar=%.2f\n", exposures[i], gc.value, frame_mean(frame), v);
         snprintf(path, sizeof path, "/tmp/expo-%d.raw", exposures[i]);
