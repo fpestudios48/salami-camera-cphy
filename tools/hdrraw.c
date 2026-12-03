@@ -135,25 +135,63 @@ int main(int argc, char **argv) {
     double logavg = ln ? exp(logsum/ln) : 1.0;
     float scale = (float)(0.18 / (logavg > 1e-6 ? logavg : 1.0));
     const float AA = 2.51f, BB = 0.03f, CC = 2.43f, DD = 0.59f, EE = 0.14f;
+    float *dr = malloc(npix*sizeof(float)), *dg = malloc(npix*sizeof(float)), *db = malloc(npix*sizeof(float));
+    float *lum = malloc(npix*sizeof(float)), *lumb = malloc(npix*sizeof(float));
+    for (size_t k = 0; k < npix; k++) {
+        float rgb[3] = { rr_a[k]*scale, gg_a[k]*scale, bb_a[k]*scale };
+        float outv[3];
+        for (int cc = 0; cc < 3; cc++) {
+            float v = rgb[cc];
+            float t = (v*(AA*v+BB))/(v*(CC*v+DD)+EE);
+            if (t < 0) t = 0; if (t > 1) t = 1;
+            outv[cc] = powf(t, 1.0f/2.2f);
+        }
+        dr[k]=outv[0]; dg[k]=outv[1]; db[k]=outv[2];
+        lum[k] = 0.2126f*outv[0] + 0.7152f*outv[1] + 0.0722f*outv[2];
+    }
+    free(rr_a); free(gg_a); free(bb_a);
+    /* contraste local: desenfoque de la luminancia (box 25x25) y micro-contraste */
+    {
+        int RAD = 12;
+        float *tmp = malloc(npix*sizeof(float));
+        for (int y = 0; y < H; y++) {
+            int x0 = 0; double sum = 0; int cnt = 0;
+            for (int x = 0; x < W; x++) {
+                sum += lum[(size_t)y*W + x]; cnt++;
+                int xr = x + RAD; if (xr < W) { sum += lum[(size_t)y*W + xr]; cnt++; }
+                int xl = x - RAD - 1; if (xl >= 0) { sum -= lum[(size_t)y*W + xl]; cnt--; }
+                tmp[(size_t)y*W + x] = (float)(sum/cnt);
+            }
+        }
+        for (int x = 0; x < W; x++) {
+            int y0 = 0; double sum = 0; int cnt = 0;
+            for (int y = 0; y < H; y++) {
+                sum += tmp[(size_t)y*W + x]; cnt++;
+                int yr = y + RAD; if (yr < H) { sum += tmp[(size_t)yr*W + x]; cnt++; }
+                int yl = y - RAD - 1; if (yl >= 0) { sum -= tmp[(size_t)yl*W + x]; cnt--; }
+                lumb[(size_t)y*W + x] = (float)(sum/cnt);
+            }
+        }
+        free(tmp);
+    }
+    for (size_t k = 0; k < npix; k++) {
+        float l = lum[k], b = lumb[k];
+        float ln2 = l + 0.6f*(l - b);
+        if (ln2 < 0) ln2 = 0; if (ln2 > 1) ln2 = 1;
+        float s = (l > 1e-4f) ? (ln2 / l) : 1.0f;
+        dr[k] *= s; dg[k] *= s; db[k] *= s;
+        if (dr[k] > 1) dr[k] = 1; if (dg[k] > 1) dg[k] = 1; if (db[k] > 1) db[k] = 1;
+    }
     for (int y = 0; y < H; y++) {
         unsigned char *dst = pix + (size_t)(H-1-y)*fila;
         for (int x = 0; x < W; x++) {
             size_t k = (size_t)y*W + x;
-            float rgb[3] = { rr_a[k]*scale, gg_a[k]*scale, bb_a[k]*scale };
-            float outv[3];
-            for (int cc = 0; cc < 3; cc++) {
-                float v = rgb[cc];
-                float t = (v*(AA*v+BB))/(v*(CC*v+DD)+EE);
-                if (t < 0) t = 0;
-                if (t > 1) t = 1;
-                outv[cc] = powf(t, 1.0f/2.2f);
-            }
-            dst[x*3+0] = clip8((int)(outv[2]*255+0.5f));
-            dst[x*3+1] = clip8((int)(outv[1]*255+0.5f));
-            dst[x*3+2] = clip8((int)(outv[0]*255+0.5f));
+            dst[x*3+0] = clip8((int)(db[k]*255+0.5f));
+            dst[x*3+1] = clip8((int)(dg[k]*255+0.5f));
+            dst[x*3+2] = clip8((int)(dr[k]*255+0.5f));
         }
     }
-    free(rr_a); free(gg_a); free(bb_a);
+    free(dr); free(dg); free(db); free(lum); free(lumb);
     FILE *f = fopen(out, "wb");
     if (!f) { perror("fopen"); return 1; }
     unsigned char hdr[54]={0}; hdr[0]='B'; hdr[1]='M';
