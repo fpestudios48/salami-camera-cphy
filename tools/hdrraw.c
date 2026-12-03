@@ -122,6 +122,21 @@ int main(int argc, char **argv) {
         if (wsum[k] > 0) { accR[k]/=wsum[k]; accG[k]/=wsum[k]; accB[k]/=wsum[k]; }
         else { accR[k]=fbR[k]; accG[k]=fbG[k]; accB[k]=fbB[k]; }
     }
+    /* rellenar huecos sin exposicion valida con la media de vecinos validos (quita motas) */
+    for (int y = 1; y < H-1; y++) {
+        for (int x = 1; x < W-1; x++) {
+            size_t k = (size_t)y*W + x;
+            if (wsum[k] > 0) continue;
+            double sr = 0, sg = 0, sb = 0; int n = 0;
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    size_t j = (size_t)(y+dy)*W + (x+dx);
+                    if (wsum[j] > 0) { sr += accR[j]; sg += accG[j]; sb += accB[j]; n++; }
+                }
+            }
+            if (n) { accR[k] = (float)(sr/n); accG[k] = (float)(sg/n); accB[k] = (float)(sb/n); }
+        }
+    }
     free(fbR); free(fbG); free(fbB);
     /* Tone mapping: WB -> CCM -> escala por log-average -> ACES -> sRGB. */
     int fila = (W*3+3)&~3; size_t imgsz = (size_t)fila*H;
