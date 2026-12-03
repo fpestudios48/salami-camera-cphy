@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /* salami-camera: habilitar CAMSS y CCI para probar la camara (sin sensores aun) */
 &camss {
 	status = "okay";

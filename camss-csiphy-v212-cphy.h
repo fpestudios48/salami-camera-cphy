@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /* Generado de cam_csiphy_2_1_2_hwreg{,_crow_jeep_main_enhance}.h (vendor OOS). */
 #ifndef CAMSS_CSIPHY_V212_CPHY_H
 #define CAMSS_CSIPHY_V212_CPHY_H

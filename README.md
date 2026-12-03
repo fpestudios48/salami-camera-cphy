@@ -24,4 +24,4 @@ Apply `patches/` to v7.3-rc5, enable `CONFIG_VIDEO_QCOM_CAMSS=m`, `CONFIG_VIDEO_
 `CONFIG_VIDEO_S5K3P9=m`, `CONFIG_V4L2_CCI=m` and videobuf2, then follow
 `docs/DAILY-KERNEL-2026-12-03.md`. Only `boot_b` is touched on the test device.
 
-Kernel code and patches: GPL-2.0.
+Kernel code and patches: GPL-2.0-only; the full license text is in `LICENSE`.

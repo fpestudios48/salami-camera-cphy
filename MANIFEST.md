@@ -1,6 +1,6 @@
 # Package manifest
 
-- `README.md`, `LICENSE` (GPL-2.0 for kernel files)
+- `README.md`, `LICENSE` (GPL-2.0-only for kernel files)
 - `patches/` - seven patches against Linux v7.3-rc5 (CAMSS CSIPHY 3ph C-PHY, CSID gen3,
   C-PHY v2.1.2 tables, IMX890 driver, Kconfig/Makefile); dry-run clean.
 - `dtb/camera-nodes-snippet.dts` - device-specific DT reference (OnePlus 11 salami)
