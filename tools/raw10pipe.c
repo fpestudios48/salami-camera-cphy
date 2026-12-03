@@ -155,6 +155,7 @@ int main(int argc, char **argv) {
     float ccm[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     float gamma = 2.2f, contrast = 1.0f, white = 0.0f;
     int stats = 0, ae = 0, awb = 0, wp = 0, swaprb = 0;
+    float loglin = 0.0f;
     const char *tonefile = NULL, *lscfile = NULL;
     float denoise = 0.0f;
     if (argc > 3 && argv[3][0] != '-') W = atoi(argv[3]);
@@ -175,6 +176,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[a], "--awb")) awb = 1;
         else if (!strcmp(argv[a], "--wb-white")) wp = 1;
         else if (!strcmp(argv[a], "--swaprb")) swaprb = 1;
+        else if (!strcmp(argv[a], "--loglin") && a + 1 < argc) loglin = (float)atof(argv[++a]);
         else if (!strcmp(argv[a], "--tone") && a + 1 < argc) tonefile = argv[++a];
         else if (!strcmp(argv[a], "--denoise") && a + 1 < argc) denoise = (float)atof(argv[++a]);
         else if (!strcmp(argv[a], "--lsc") && a + 1 < argc) lscfile = argv[++a];
@@ -192,6 +194,17 @@ int main(int argc, char **argv) {
     if (!R || !G || !B) return 1;
     demosaico(buf, bufsz, W, H, black, R, G, B);
     if (swaprb) { for (size_t i = 0; i < npix; i++) { float t = R[i]; R[i] = B[i]; B[i] = t; } }
+    if (loglin > 0.0f) {
+        /* El sensor responde de forma logaritmica (medido): code = a + B*log2(E).
+         * Se linealiza con L = 2^(code/B) - 1 antes de WB/CCM. */
+        for (size_t i = 0; i < npix; i++) {
+            R[i] = exp2f(R[i] / loglin) - 1.0f;
+            G[i] = exp2f(G[i] / loglin) - 1.0f;
+            B[i] = exp2f(B[i] / loglin) - 1.0f;
+            if (R[i] < 0) R[i] = 0; if (G[i] < 0) G[i] = 0; if (B[i] < 0) B[i] = 0;
+        }
+        if (stats) printf("loglin B=%.1f aplicado\n", loglin);
+    }
 
     if (denoise > 0.0f) {
         denoise_sigma(R, G, B, W, H, denoise);
