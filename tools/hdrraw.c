@@ -117,35 +117,43 @@ int main(int argc, char **argv) {
         free(R); free(G); free(B);
     }
     for (size_t k = 0; k < npix; k++) if (wsum[k] > 0) { accR[k]/=wsum[k]; accG[k]/=wsum[k]; accB[k]/=wsum[k]; }
-    /* normalizar por percentil 99.9 de radiancia maxima */
-    size_t paso = npix/200000; if (!paso) paso = 1;
-    float *mu = malloc(200000*sizeof(float)); size_t m = 0;
-    for (size_t k = 0; k < npix && m < 200000; k += paso) {
-        float v = accR[k]; if (accG[k] > v) v = accG[k]; if (accB[k] > v) v = accB[k];
-        mu[m++] = v;
-    }
-    qsort(mu, m, sizeof(float), r10_cmpf);
-    float white = mu[(size_t)(0.999*(m?m-1:0))];
-    if (white < 1e-6f) white = 1.0f;
-    free(mu);
-    float tonelut[1024]; int usatono = 0;
-    if (tonefile) usatono = cargar_tono(tonefile, tonelut, 1024) == 0;
+    /* Tone mapping: WB -> CCM -> escala por log-average -> ACES -> sRGB. */
     int fila = (W*3+3)&~3; size_t imgsz = (size_t)fila*H;
     unsigned char *pix = calloc(imgsz,1);
+    float *rr_a = malloc(npix*sizeof(float)), *gg_a = malloc(npix*sizeof(float)), *bb_a = malloc(npix*sizeof(float));
+    double logsum = 0; long ln = 0;
+    for (size_t k = 0; k < npix; k++) {
+        float r = accR[k]*wr, g = accG[k]*wg, b = accB[k]*wb;
+        float rr = ccm[0]*r+ccm[1]*g+ccm[2]*b;
+        float gg = ccm[3]*r+ccm[4]*g+ccm[5]*b;
+        float bb = ccm[6]*r+ccm[7]*g+ccm[8]*b;
+        if (rr < 0) rr = 0; if (gg < 0) gg = 0; if (bb < 0) bb = 0;
+        rr_a[k]=rr; gg_a[k]=gg; bb_a[k]=bb;
+        float lum = 0.2126f*rr + 0.7152f*gg + 0.0722f*bb;
+        if (lum > 1e-5f && ((k/97)%13) == 0) { logsum += log((double)lum); ln++; }
+    }
+    double logavg = ln ? exp(logsum/ln) : 1.0;
+    float scale = (float)(0.18 / (logavg > 1e-6 ? logavg : 1.0));
+    const float AA = 2.51f, BB = 0.03f, CC = 2.43f, DD = 0.59f, EE = 0.14f;
     for (int y = 0; y < H; y++) {
         unsigned char *dst = pix + (size_t)(H-1-y)*fila;
         for (int x = 0; x < W; x++) {
             size_t k = (size_t)y*W + x;
-            float r = accR[k]/white*wr, g = accG[k]/white*wg, b = accB[k]/white*wb;
-            float rr = ccm[0]*r+ccm[1]*g+ccm[2]*b, gg = ccm[3]*r+ccm[4]*g+ccm[5]*b, bb = ccm[6]*r+ccm[7]*g+ccm[8]*b;
-            rr = rr<0?0:(rr>1?1:rr); gg = gg<0?0:(gg>1?1:gg); bb = bb<0?0:(bb>1?1:bb);
-            if (usatono) { rr = tonelut[(int)(rr*1023)]; gg = tonelut[(int)(gg*1023)]; bb = tonelut[(int)(bb*1023)]; }
-            else { rr = powf(rr,1.0f/gamma); gg = powf(gg,1.0f/gamma); bb = powf(bb,1.0f/gamma); }
-            dst[x*3+0] = clip8((int)(bb*255+0.5f));
-            dst[x*3+1] = clip8((int)(gg*255+0.5f));
-            dst[x*3+2] = clip8((int)(rr*255+0.5f));
+            float rgb[3] = { rr_a[k]*scale, gg_a[k]*scale, bb_a[k]*scale };
+            float outv[3];
+            for (int cc = 0; cc < 3; cc++) {
+                float v = rgb[cc];
+                float t = (v*(AA*v+BB))/(v*(CC*v+DD)+EE);
+                if (t < 0) t = 0;
+                if (t > 1) t = 1;
+                outv[cc] = powf(t, 1.0f/2.2f);
+            }
+            dst[x*3+0] = clip8((int)(outv[2]*255+0.5f));
+            dst[x*3+1] = clip8((int)(outv[1]*255+0.5f));
+            dst[x*3+2] = clip8((int)(outv[0]*255+0.5f));
         }
     }
+    free(rr_a); free(gg_a); free(bb_a);
     FILE *f = fopen(out, "wb");
     if (!f) { perror("fopen"); return 1; }
     unsigned char hdr[54]={0}; hdr[0]='B'; hdr[1]='M';
