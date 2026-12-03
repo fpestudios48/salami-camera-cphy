@@ -4,7 +4,12 @@ LOG=/tmp/salami-snapshot.log; OUT=/home/Pictures/ultima.bmp
 exec 2>>"$LOG"; echo "== $(date -Is) snapshot" >>"$LOG"
 if [ -z "$(pidof raw10preview)" ]; then /usr/local/bin/salami-foto; exit $?; fi
 rm -f /tmp/salami-capture.raw /tmp/salami-capture.req
-for sd in /dev/v4l-subdev*; do MAXG=$(v4l2-ctl -d "$sd" --list-ctrls 2>/dev/null | awk '/analogue_gain/{for(i=1;i<=NF;i++) if($i ~ /^max=/){sub("max=","",$i); print $i; exit}}'); if [ -n "$MAXG" ] && [ "$MAXG" -gt 100 ]; then v4l2-ctl -d "$sd" -c exposure=${SALAMI_PHOTO_EXPOSURE:-3400},analogue_gain=${SALAMI_PHOTO_GAIN:-256} >/dev/null 2>&1; fi; done
+for sd in /dev/v4l-subdev*; do
+    MAXG=$(v4l2-ctl -d "$sd" --list-ctrls 2>/dev/null | awk '/analogue_gain/{for(i=1;i<=NF;i++) if($i ~ /^max=/){sub("max=","",$i); print $i; exit}}')
+    if [ -n "$MAXG" ] && [ "$MAXG" -gt 100 ]; then
+        v4l2-ctl -d "$sd" -c "exposure=${SALAMI_PHOTO_EXPOSURE:-3400},analogue_gain=${SALAMI_PHOTO_GAIN:-256}" >/dev/null 2>&1
+    fi
+done
 sleep 0.4
 touch /tmp/salami-capture.req
 i=0; while [ ! -s /tmp/salami-capture.raw ] && [ $i -lt 30 ]; do i=$((i+1)); sleep 0.1; done

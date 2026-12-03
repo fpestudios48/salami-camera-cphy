@@ -67,7 +67,8 @@ int main(int argc,char **argv){
             size_t i=(size_t)oy*OW+ox; rr[i]=nr?sr/nr:0; gg[i]=ng?sg/ng:0; bb[i]=nb?sb/nb:0; lum[i]=(rr[i]+gg[i]+bb[i])/3.0;
         }
         size_t m=20000; if(npix<m)m=npix; size_t k=0,paso=npix/m; if(!paso)paso=1;
-        for(size_t i=0;i<npix&&k<m;i+=paso)mu[k++]=lum[i]; qsort(mu,k,sizeof(float),cmp);
+        for(size_t i=0;i<npix&&k<m;i+=paso)mu[k++]=lum[i];
+        qsort(mu,k,sizeof(float),cmp);
         float lo=mu[(size_t)(0.01*(k?k-1:0))], hi=mu[(size_t)(0.99*(k?k-1:0))]; if(hi<=lo)hi=lo+1;
         double sr=0,sg=0,sb=0; for(size_t i=0;i<npix;i++){sr+=rr[i];sg+=gg[i];sb+=bb[i];}
         double kr=sr>1?sg/sr:1.0, kb=sb>1?sg/sb:1.0;

@@ -54,7 +54,12 @@ int main(int argc, char **argv) {
             r=lum+(r-lum)*1.25; g=lum+(g-lum)*1.25; b=lum+(b-lum)*1.25;
             r*=0.86; g*=0.86; b*=0.86;
             r=(r-128)*1.12+128; g=(g-128)*1.12+128; b=(b-128)*1.12+128;
-            if(r<0)r=0;if(r>255)r=255; if(g<0)g=0;if(g>255)g=255; if(b<0)b=0;if(b>255)b=255;
+            if (r < 0) r = 0;
+            if (r > 255) r = 255;
+            if (g < 0) g = 0;
+            if (g > 255) g = 255;
+            if (b < 0) b = 0;
+            if (b > 255) b = 255;
             p[2]=(unsigned char)r; p[1]=(unsigned char)g; p[0]=(unsigned char)b;
         }
     }

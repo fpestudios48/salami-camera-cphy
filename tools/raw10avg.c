@@ -17,7 +17,8 @@ int main(int argc, char **argv) {
     const size_t frame = 4096u*3072u*10u/8u;
     if ((size_t)sz < frame*(size_t)N) { fprintf(stderr,"tamano insuficiente\n"); return 1; }
     unsigned char *in = malloc(frame); unsigned char *out = malloc(frame);
-    if(!in||!out) return 1; memset(out,0,frame);
+    if (!in || !out) return 1;
+    memset(out, 0, frame);
     uint32_t *acc = calloc(frame/5*4, sizeof(uint32_t));
     if(!acc) return 1;
     for (int n=0;n<N;n++) {
