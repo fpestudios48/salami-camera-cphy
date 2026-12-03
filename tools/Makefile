@@ -5,7 +5,7 @@ CFLAGS ?= -O2 -Wall -Wextra
 PREFIX ?= /usr/local
 
 BINS = raw10bmp raw10jpg raw10pipe raw10preview raw10avg bmp-sanear
-SCRIPTS = salami-foto salami-snapshot salami-cam-preview salami-video salami-fotos-list
+SCRIPTS = salami-foco salami-foto salami-snapshot salami-cam-preview salami-video salami-fotos-list
 
 all: $(BINS)
 
