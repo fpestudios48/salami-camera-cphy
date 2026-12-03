@@ -133,6 +133,33 @@ int main(int argc, char **argv) {
         if (lum > 1e-5f && ((k/97)%13) == 0) { logsum += log((double)lum); ln++; }
     }
     double logavg = ln ? exp(logsum/ln) : 1.0;
+    /* contraste local en el dominio log de la radiancia (antes del tone mapping global):
+     * comprime el rango local para que las ventanas no se coman la escena. */
+    {
+        float *logl = malloc(npix*sizeof(float)), *logb = malloc(npix*sizeof(float));
+        for (size_t k = 0; k < npix; k++) {
+            float l = 0.2126f*rr_a[k] + 0.7152f*gg_a[k] + 0.0722f*bb_a[k];
+            logl[k] = logf(l + 1e-6f);
+        }
+        int RAD = 16;
+        float *tmp = malloc(npix*sizeof(float));
+        for (size_t k = 0; k < npix; k++) {
+            int y = (int)(k / W), x = (int)(k % W);
+            int y0 = y - RAD < 0 ? 0 : y - RAD, y1 = y + RAD >= H ? H-1 : y + RAD;
+            int x0 = x - RAD < 0 ? 0 : x - RAD, x1 = x + RAD >= W ? W-1 : x + RAD;
+            float s = 0; int c = 0;
+            for (int yy = y0; yy <= y1; yy += 4) for (int xx = x0; xx <= x1; xx += 4) { s += logl[(size_t)yy*W+xx]; c++; }
+            tmp[k] = c ? s/c : logl[k];
+        }
+        memcpy(logb, tmp, npix*sizeof(float));
+        for (size_t k = 0; k < npix; k++) {
+            float f = expf(0.8f*(logl[k] - logb[k]));
+            if (f > 8.0f) f = 8.0f;
+            if (f < 0.125f) f = 0.125f;
+            rr_a[k] *= f; gg_a[k] *= f; bb_a[k] *= f;
+        }
+        free(logl); free(logb); free(tmp);
+    }
     float scale = (float)(0.18 / (logavg > 1e-6 ? logavg : 1.0));
     const float AA = 2.51f, BB = 0.03f, CC = 2.43f, DD = 0.59f, EE = 0.14f;
     float *dr = malloc(npix*sizeof(float)), *dg = malloc(npix*sizeof(float)), *db = malloc(npix*sizeof(float));
