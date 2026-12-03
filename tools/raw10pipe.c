@@ -154,7 +154,7 @@ int main(int argc, char **argv) {
     float wr = 1.0f, wg = 1.0f, wb_ = 1.0f;
     float ccm[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     float gamma = 2.2f, contrast = 1.0f, white = 0.0f;
-    int stats = 0, ae = 0;
+    int stats = 0, ae = 0, awb = 0;
     const char *tonefile = NULL, *lscfile = NULL;
     float denoise = 0.0f;
     if (argc > 3 && argv[3][0] != '-') W = atoi(argv[3]);
@@ -172,6 +172,7 @@ int main(int argc, char **argv) {
             if (strcmp(argv[a], "auto")) white = (float)atof(argv[a]);
         } else if (!strcmp(argv[a], "--stats")) stats = 1;
         else if (!strcmp(argv[a], "--ae")) ae = 1;
+        else if (!strcmp(argv[a], "--awb")) awb = 1;
         else if (!strcmp(argv[a], "--tone") && a + 1 < argc) tonefile = argv[++a];
         else if (!strcmp(argv[a], "--denoise") && a + 1 < argc) denoise = (float)atof(argv[++a]);
         else if (!strcmp(argv[a], "--lsc") && a + 1 < argc) lscfile = argv[++a];
@@ -210,6 +211,24 @@ int main(int argc, char **argv) {
             free(gains);
             if (stats) printf("lsc %dx%d aplicado\n", cols, rows);
         } else fprintf(stderr, "aviso: no puedo leer LSC %s\n", lscfile);
+    }
+
+    if (awb) {
+        /* gray-world: iguala las medias R/G/B en el centro, ignorando saturados y negros */
+        double sr = 0, sg = 0, sb = 0; long n = 0;
+        int x0 = W/4, x1 = 3*W/4, y0 = H/4, y1 = 3*H/4;
+        for (int y = y0; y < y1; y += 2) {
+            for (int x = x0; x < x1; x += 2) {
+                size_t i = (size_t)y*W + x;
+                if (R[i] > 900.0f || G[i] > 900.0f || B[i] > 900.0f) continue;
+                if (R[i] < 8.0f || G[i] < 8.0f || B[i] < 8.0f) continue;
+                sr += R[i]; sg += G[i]; sb += B[i]; n++;
+            }
+        }
+        if (n > 100 && sr > 0 && sb > 0) {
+            wr *= (float)(sg/sr); wb_ *= (float)(sg/sb);
+            if (stats) printf("awb gray-world: R=%.3f B=%.3f (n=%ld)\n", (float)(sg/sr), (float)(sg/sb), n);
+        }
     }
 
     for (size_t i = 0; i < npix; i++) { R[i] *= wr; G[i] *= wg; B[i] *= wb_; }
