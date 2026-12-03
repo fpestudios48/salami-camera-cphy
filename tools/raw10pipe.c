@@ -154,7 +154,7 @@ int main(int argc, char **argv) {
     float wr = 1.0f, wg = 1.0f, wb_ = 1.0f;
     float ccm[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     float gamma = 2.2f, contrast = 1.0f, white = 0.0f;
-    int stats = 0, ae = 0, awb = 0;
+    int stats = 0, ae = 0, awb = 0, wp = 0, swaprb = 0;
     const char *tonefile = NULL, *lscfile = NULL;
     float denoise = 0.0f;
     if (argc > 3 && argv[3][0] != '-') W = atoi(argv[3]);
@@ -173,6 +173,8 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[a], "--stats")) stats = 1;
         else if (!strcmp(argv[a], "--ae")) ae = 1;
         else if (!strcmp(argv[a], "--awb")) awb = 1;
+        else if (!strcmp(argv[a], "--wb-white")) wp = 1;
+        else if (!strcmp(argv[a], "--swaprb")) swaprb = 1;
         else if (!strcmp(argv[a], "--tone") && a + 1 < argc) tonefile = argv[++a];
         else if (!strcmp(argv[a], "--denoise") && a + 1 < argc) denoise = (float)atof(argv[++a]);
         else if (!strcmp(argv[a], "--lsc") && a + 1 < argc) lscfile = argv[++a];
@@ -189,6 +191,7 @@ int main(int argc, char **argv) {
     float *B = malloc(npix * sizeof(float));
     if (!R || !G || !B) return 1;
     demosaico(buf, bufsz, W, H, black, R, G, B);
+    if (swaprb) { for (size_t i = 0; i < npix; i++) { float t = R[i]; R[i] = B[i]; B[i] = t; } }
 
     if (denoise > 0.0f) {
         denoise_sigma(R, G, B, W, H, denoise);
@@ -228,6 +231,39 @@ int main(int argc, char **argv) {
         if (n > 100 && sr > 0 && sb > 0) {
             wr *= (float)(sg/sr); wb_ *= (float)(sg/sb);
             if (stats) printf("awb gray-world: R=%.3f B=%.3f (n=%ld)\n", (float)(sg/sr), (float)(sg/sb), n);
+        }
+    }
+
+    if (wp) {
+        /* AWB por parche blanco: pixeles brillantes y poco saturados del centro
+         * (el marco de la ventana es blanco) fijan las ganancias. */
+        int x0 = 0, x1 = W, y0 = 0, y1 = H;
+        size_t cap = 400000, m = 0; float *lum = malloc(cap*sizeof(float));
+        if (lum) {
+            for (int y = y0; y < y1; y += 3) for (int x = x0; x < x1; x += 3) {
+                size_t i = (size_t)y*W + x;
+                float l = 0.299f*R[i] + 0.587f*G[i] + 0.114f*B[i];
+                if (l < 8.0f) continue;
+                if (m < cap) lum[m++] = l;
+            }
+            qsort(lum, m, sizeof(float), r10_cmpf);
+            float thr = m ? lum[(size_t)(0.85*(m-1))] : 700.0f;
+            free(lum);
+            double sr = 0, sg = 0, sb = 0; long n = 0;
+            for (int y = y0; y < y1; y += 2) for (int x = x0; x < x1; x += 2) {
+                size_t i = (size_t)y*W + x;
+                float r = R[i], g = G[i], b = B[i];
+                float l = 0.299f*r + 0.587f*g + 0.114f*b;
+                if (l < thr) continue;
+                float mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+                float mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+                if (mx < 1.0f || (mx - mn) / mx > 0.35f) continue;
+                sr += r; sg += g; sb += b; n++;
+            }
+            if (n > 50 && sr > 0 && sb > 0) {
+                wr *= (float)(sg/sr); wb_ *= (float)(sg/sb);
+                if (stats) printf("wb-white: R=%.3f B=%.3f (n=%ld, thr=%.0f)\n", (float)(sg/sr), (float)(sg/sb), n, thr);
+            }
         }
     }
 
