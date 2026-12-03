@@ -95,6 +95,7 @@ int main(int argc, char **argv) {
     float *accG = calloc(npix, sizeof(float));
     float *accB = calloc(npix, sizeof(float));
     float *wsum = calloc(npix, sizeof(float));
+    float *fbR = calloc(npix, sizeof(float)), *fbG = calloc(npix, sizeof(float)), *fbB = calloc(npix, sizeof(float));
     for (int i = 0; i < nraw; i++) {
         float *R = malloc(npix*sizeof(float)), *G = malloc(npix*sizeof(float)), *B = malloc(npix*sizeof(float));
         demosaico(bufs[i], sizes[i], black, R, G, B);
@@ -109,6 +110,7 @@ int main(int argc, char **argv) {
             /* preferir las exposiciones largas cuando son validas (mejor SNR) */
             w *= expos[i] / maxexpo;
             if (w <= 0.0f) continue;
+            if (i == 0) { fbR[k] = R[k] / expos[i]; fbG[k] = G[k] / expos[i]; fbB[k] = B[k] / expos[i]; }
             accR[k] += w * R[k] / expos[i];
             accG[k] += w * G[k] / expos[i];
             accB[k] += w * B[k] / expos[i];
@@ -116,7 +118,11 @@ int main(int argc, char **argv) {
         }
         free(R); free(G); free(B);
     }
-    for (size_t k = 0; k < npix; k++) if (wsum[k] > 0) { accR[k]/=wsum[k]; accG[k]/=wsum[k]; accB[k]/=wsum[k]; }
+    for (size_t k = 0; k < npix; k++) {
+        if (wsum[k] > 0) { accR[k]/=wsum[k]; accG[k]/=wsum[k]; accB[k]/=wsum[k]; }
+        else { accR[k]=fbR[k]; accG[k]=fbG[k]; accB[k]=fbB[k]; }
+    }
+    free(fbR); free(fbG); free(fbB);
     /* Tone mapping: WB -> CCM -> escala por log-average -> ACES -> sRGB. */
     int fila = (W*3+3)&~3; size_t imgsz = (size_t)fila*H;
     unsigned char *pix = calloc(imgsz,1);
