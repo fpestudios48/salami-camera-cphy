@@ -31,9 +31,15 @@ static int i2c_open(const char *dev, int addr) {
     return 0;
 }
 
+static int i2c_wr(uint8_t reg, uint8_t val) {
+    uint8_t b[2] = { reg, val };
+    struct i2c_msg m = { .addr = 0x0c, .flags = 0, .len = 2, .buf = b };
+    struct i2c_rdwr_ioctl_data d = { .msgs = &m, .nmsgs = 1 };
+    return ioctl(i2c_fd, I2C_RDWR, &d) < 0 ? -1 : 0;
+}
+
 static int set_focus(int pos) {
-    uint8_t b[2] = { 0x00, (uint8_t)pos };
-    return write(i2c_fd, b, 2) == 2 ? 0 : -1;
+    return i2c_wr(0x00, (uint8_t)pos);
 }
 
 static uint16_t px10(const uint8_t *row, int x) {
@@ -104,7 +110,8 @@ int main(int argc, char **argv) {
     if (vfd < 0) { perror("/dev/video6"); return 2; }
     if (video_setup() < 0) return 2;
     usleep(300000);
-    int roiw = W/4, roih = H/4; /* ROI central 25%-75%, muestreo cada 2 px */
+    if (i2c_wr(0x02, 0x00) < 0) fprintf(stderr, "aviso: no se pudo activar VCM\n");
+    int roiw = W/4, roih = H/4; /* frame completo, muestreo cada 4 px */
     uint32_t *acc = calloc((size_t)roiw*roih, sizeof(uint32_t));
     if (!acc) return 2;
     int best = -1; double bestv = -1;
@@ -117,11 +124,11 @@ int main(int argc, char **argv) {
             uint8_t *f = grab();
             if (!f) break;
             for (int y = 0; y < roih; y++) {
-                int yy = H/4 + y*2;
+                int yy = y*4 + 2;
                 const uint8_t *row = f + (size_t)yy * bpl;
                 uint32_t *dst = acc + (size_t)y*roiw;
                 for (int x = 0; x < roiw; x++) {
-                    int xx = W/4 + x*2;
+                    int xx = x*4 + 2;
                     if (((xx + yy) & 1) == 0) xx++;
                     dst[x] += px10(row, xx);
                 }
