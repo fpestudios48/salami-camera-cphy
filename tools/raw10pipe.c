@@ -156,7 +156,7 @@ int main(int argc, char **argv) {
     float gamma = 2.2f, contrast = 1.0f, white = 0.0f;
     int stats = 0, ae = 0, awb = 0, wp = 0, swaprb = 0;
     float loglin = 0.0f;
-    const char *tonefile = NULL, *lscfile = NULL;
+    const char *tonefile = NULL, *lscfile = NULL, *csfile = NULL;
     float denoise = 0.0f;
     if (argc > 3 && argv[3][0] != '-') W = atoi(argv[3]);
     if (argc > 4 && argv[4][0] != '-') H = atoi(argv[4]);
@@ -180,6 +180,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[a], "--tone") && a + 1 < argc) tonefile = argv[++a];
         else if (!strcmp(argv[a], "--denoise") && a + 1 < argc) denoise = (float)atof(argv[++a]);
         else if (!strcmp(argv[a], "--lsc") && a + 1 < argc) lscfile = argv[++a];
+        else if (!strcmp(argv[a], "--cs") && a + 1 < argc) csfile = argv[++a];
     }
     if (W <= 1 || H <= 1) { fprintf(stderr, "dimensiones invalidas\n"); return 2; }
     uint8_t *buf; size_t bufsz;
@@ -227,6 +228,28 @@ int main(int argc, char **argv) {
             free(gains);
             if (stats) printf("lsc %dx%d aplicado\n", cols, rows);
         } else fprintf(stderr, "aviso: no puedo leer LSC %s\n", lscfile);
+    }
+
+    if (csfile) {
+        /* Color shading de la EEPROM (rejilla 4x4 de respuestas R/G/B): se
+         * corrige dividiendo por la respuesta relativa a G. */
+        int cols = 0, rows = 0; float *cs = NULL;
+        if (cargar_lsc(csfile, &cols, &rows, &cs) == 0) {
+            for (int y = 0; y < H; y++) {
+                float fy = (float)y / (H - 1) * (rows - 1);
+                for (int x = 0; x < W; x++) {
+                    float fx = (float)x / (W - 1) * (cols - 1);
+                    size_t i = (size_t)y*W + x;
+                    float r = interp2(cs, cols, rows, fx, fy, 0);
+                    float g = interp2(cs, cols, rows, fx, fy, 1);
+                    float b = interp2(cs, cols, rows, fx, fy, 2);
+                    if (r > 0.01f) R[i] *= g / r;
+                    if (b > 0.01f) B[i] *= g / b;
+                }
+            }
+            free(cs);
+            if (stats) printf("color shading %dx%d aplicado\n", cols, rows);
+        } else fprintf(stderr, "aviso: no puedo leer color shading %s\n", csfile);
     }
 
     if (awb) {

@@ -24,7 +24,7 @@ def main():
             j = i
             while j < len(u) and 0x80 <= u[j] <= 0x500:
                 j += 1
-            if j - i >= 100:
+            if j - i >= 40:
                 runs.append((i, j))
             i = j
         else:
