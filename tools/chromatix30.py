@@ -48,8 +48,20 @@ def main():
         roots.append({'rec': off, 'tag': tag, 'f1': f1, 'f2': f2, 'f3': f3,
                       'name': nm.decode('ascii', 'ignore'), 'e1': e1, 'e2': e2})
         off += 56
+    # seccion de datos real: tras los registros raiz; offset/size de los nodos
+    # apuntan aqui (los valores suelen ser floats little-endian)
+    data0 = off
+    for r in recs:
+        a, b = r['off'], r['size']
+        if a + b <= n - data0:
+            p = d[data0 + a:data0 + a + b]
+            if b % 4 == 0 and b > 0:
+                r['payload_floats'] = [round(x, 6) for x in struct.unpack('<%df' % (b // 4), p)]
+            else:
+                r['payload_hex'] = p.hex()
     out = {'fuente': sys.argv[1], 'bytes': n, 'inicio_tabla': start,
-           'fin_tabla': table_end, 'nodos': recs, 'raices': roots}
+           'fin_tabla': table_end, 'inicio_datos': data0,
+           'nodos': recs, 'raices': roots}
     with open(sys.argv[2], 'w') as f:
         json.dump(out, f, indent=1)
     print(f'nodos {len(recs)} tabla {hex(start)}..{hex(table_end)} datos {n-table_end} B')
