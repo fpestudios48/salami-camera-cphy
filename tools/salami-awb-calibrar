@@ -1,0 +1,42 @@
+#!/bin/sh
+# salami-awb-calibrar: mide el balance de blancos con una superficie neutra.
+#
+# Uso: salami-awb-calibrar [raw]
+#   - Sin argumento: captura un frame RAW de la camara principal (IMX890).
+#     Antes de lanzarlo, apunta la camara a una pared/folio BLANCO que llene el
+#     encuadre y con luz uniforme.
+#   - Con argumento: usa ese RAW ya capturado.
+#
+# Calcula kr/kg/kb con el white-patch de raw10bmp y escribe
+# /root/.config/salami/awb.conf, que raw10bmp aplica en todas las fotos.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/0}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
+RAW="${1:-/tmp/salami-awb.raw}"
+CONF=/root/.config/salami/awb.conf
+LOG=/tmp/salami-awb-calibrar.log
+mkdir -p /root/.config/salami
+echo "== $(date -Is) awb-calibrar" > "$LOG"
+
+if [ ! -s "$RAW" ]; then
+    /usr/local/bin/salami-cam-preview stop >/dev/null 2>&1
+    pkill -9 raw10preview 2>/dev/null
+    killall -9 salami-cam-raw 2>/dev/null
+    /usr/local/bin/salami-camara-prep >>"$LOG" 2>&1 || { echo "no puedo preparar la camara"; exit 2; }
+    sleep 1
+    rm -f /tmp/awb-live.raw
+    v4l2-ctl -d /dev/video6 --stream-mmap --stream-count=8 --stream-to=/tmp/awb-live.raw >>"$LOG" 2>&1
+    if [ ! -s /tmp/awb-live.raw ]; then echo "sin captura"; exit 3; fi
+    tail -c 15728640 /tmp/awb-live.raw > "$RAW"
+    rm -f /tmp/awb-live.raw
+fi
+
+raw10bmp "$RAW" /tmp/salami-awb.bmp 4096 3072 2 2>>"$LOG" >/dev/null || { echo "fallo raw10bmp"; exit 4; }
+LIN=$(grep '^awb:' "$LOG" | tail -1)
+KR=$(printf '%s' "$LIN" | sed -n 's/.*kr=\([0-9.]*\).*/\1/p')
+KB=$(printf '%s' "$LIN" | sed -n 's/.*kb=\([0-9.]*\).*/\1/p')
+BL=$(printf '%s' "$LIN" | sed -n 's/.*blanco=\([0-9.]*\).*/\1/p')
+if [ -z "$KR" ] || [ -z "$KB" ]; then echo "no pude leer las ganancias: $LIN"; exit 5; fi
+case "$KR" in 1.000|1.00|1.0) echo "aviso: la escena no parece blanca (kr=$KR); repite con una pared blanca que llene el encuadre" >&2 ;; esac
+printf 'kr=%s\nkg=1.0\nkb=%s\n' "$KR" "$KB" > "$CONF"
+echo "awb.conf: $(cat "$CONF" | tr '\n' ' ')"
+echo "referencia: blanco=$BL kr=$KR kb=$KB"
