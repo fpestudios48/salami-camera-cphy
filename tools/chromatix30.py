@@ -36,8 +36,20 @@ def main():
                      'name': nm.decode('ascii', 'ignore')})
         off += 56
     table_end = off
+    # seccion de datos: registros raiz de 56 B con tag (no 0xffffffff) + nombre
+    roots = []
+    off = table_end
+    while off + 56 <= n:
+        tag, f1, f2, f3 = struct.unpack_from('<4I', d, off)
+        nm = d[off+16:off+48].split(b'\x00', 1)[0]
+        if not printable(nm):
+            break
+        e1, e2 = struct.unpack_from('<2I', d, off+48)
+        roots.append({'rec': off, 'tag': tag, 'f1': f1, 'f2': f2, 'f3': f3,
+                      'name': nm.decode('ascii', 'ignore'), 'e1': e1, 'e2': e2})
+        off += 56
     out = {'fuente': sys.argv[1], 'bytes': n, 'inicio_tabla': start,
-           'fin_tabla': table_end, 'nodos': recs}
+           'fin_tabla': table_end, 'nodos': recs, 'raices': roots}
     with open(sys.argv[2], 'w') as f:
         json.dump(out, f, indent=1)
     print(f'nodos {len(recs)} tabla {hex(start)}..{hex(table_end)} datos {n-table_end} B')
