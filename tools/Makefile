@@ -40,11 +40,8 @@ install: all
 	install -d $(DESTDIR)$(PREFIX)/bin
 	install -m 755 $(BINS) $(DESTDIR)$(PREFIX)/bin/
 	install -m 755 $(SCRIPTS) $(DESTDIR)$(PREFIX)/bin/
-	install -m 755 rotate24 $(DESTDIR)$(PREFIX)/bin/
+	install -m 755 rotate24.py $(DESTDIR)$(PREFIX)/bin/rotate24
 	install -m 755 mkavi.py $(DESTDIR)$(PREFIX)/bin/
-	# ayudantes de captura historicos que viven en /home en el movil
-	install -m 755 afavg $(DESTDIR)$(PREFIX)/bin/afavg
-	install -m 755 exposcan $(DESTDIR)$(PREFIX)/bin/exposcan
 
 clean:
 	rm -f $(BINS)

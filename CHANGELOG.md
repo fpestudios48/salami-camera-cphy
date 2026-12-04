@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.2.0] - 2026-12-04
+
+### Added
+
+- `raw10pipe`: BLC, white balance, CCM, gamma, full-resolution demosaic, auto-exposure, DNG
+  tone curve, sigma denoise and lens-shading-correction support (`lscgen`).
+- HDR tooling: `hdrfuse` (Mertens exposure fusion), `hdrraw` (radiance-domain merge with
+  automatic black level, ACES tone mapping, local contrast, invalid-pixel repair, `--loglin`),
+  `exposcan`/`expostab` exposure ladders and the `salami-hdr` device script.
+- `capturar-hdr-raws`: saves the AF and exposure RAW ladder plus a reference fusion, so the
+  merge can be tuned on the host without recapturing.
+- `salami-foto`: single capture entry point with `foto` and `hdr` modes (the old `salami-foto3`
+  and `salami-hdr` remain as wrappers), a camera lock and an AF fallback.
+- Contrast autofocus: `afscan` (normalised centre-ROI metric), `afavg` (frame-averaged metric
+  with stability and peak-prominence checks, parabolic refinement and last-position fallback)
+  and the `salami-foco` helper; measured AF curve.
+- `eepromdump`: 16-bit address EEPROM reader used to dump the IMX890 module OTP (16 KB, 0 errors).
+- `cfatest`: four Bayer patterns plus white-balance test.
+- Persistent 1024x768 preview; shared RAW10 helpers and a tools Makefile.
+- Daily-kernel recipe with the merged DTB plus camera overlay.
+
+### Changed
+
+- Licensing: canonical GPL-2.0 text and SPDX headers in the C sources, headers, DTS and patch.
+- Binaries are no longer tracked: the tools are built with `make` and ignored by `tools/.gitignore`.
+- The capture scripts use `SALAMI_TOOLS_DIR` (default `/usr/local/bin`) and `$HOME` for RAW data.
+- Capture evidence updated with focused HDR and autofocus results.
+
+### Fixed
+
+- HDR pedestal: the IMX890 delivers a 10-bit pedestal around 64 and the merge subtracted 4, so
+  the output was flat grey; the black level is now detected per RAW (`--black auto`).
+- HDR speckles: invalid pixels are filled from valid neighbours or use the fallback value.
+- Lens movement during the AF sweep: the VCM is taken out of standby after STREAMON
+  (register `0x02 = 0x00`), which makes the focus curve usable.
+- `afavg`/`exposcan` queued buffers back to the driver before reading them, so DMA could
+  overwrite a frame during processing; the first frames after STREAMON are discarded now.
+- `make install` installed a non-existent `rotate24`; the Python helper is installed as `rotate24`.
+
+## [0.1.0] - 2026-12-03
+
+### Added
+
+- Initial public release: CAMSS C-PHY / CSID gen3 / IMX890 patch series against v7.3-rc5,
+  the camera DTS snippet, driver sources and capture evidence.
+
+[0.2.0]: https://github.com/fpestudios48/salami-camera-cphy/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/fpestudios48/salami-camera-cphy/releases/tag/v0.1.0
