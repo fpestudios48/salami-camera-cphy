@@ -45,7 +45,10 @@ def main():
             'lsc_max': round(float(grid.max()), 4),
         }
         if sig:
-            reg['tabla48'] = [int(x) for x in u[sig[0]:sig[1]]]
+            t = u[sig[0]:sig[1]].astype(np.float64) / 256.0
+            reg['color_shading_4x4'] = [[[round(float(t[y*4*3 + x*3 + c]), 4)
+                                          for c in range(3)] for x in range(4)]
+                                        for y in range(4)]
             reg['tabla48_offset'] = int(sig[0]*2)
         registros.append(reg)
     out = {
