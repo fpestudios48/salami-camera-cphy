@@ -13,7 +13,7 @@ from PIL import Image
 
 BMP = os.environ.get('RAW10BMP', '/tmp/raw10bmp')
 PIPE = os.environ.get('RAW10PIPE', '/tmp/raw10pipe')
-LSC = os.environ.get('LSC', '/home/speed/ai-workspace/opensource/_artifacts/camara-chromatix-2026-12-04/lsc-13x17.txt')
+LSC = os.environ.get('LSC', 'lsc-13x17.txt')
 
 VARIANTS = [
     ('bmp',        [BMP, '{raw}', '{out}', '4096', '3072', '2']),
