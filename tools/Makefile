@@ -4,8 +4,10 @@ CC ?= gcc
 CFLAGS ?= -O2 -Wall -Wextra
 PREFIX ?= /usr/local
 
-BINS = raw10bmp raw10jpg raw10pipe raw10preview raw10avg bmp-sanear
-SCRIPTS = salami-foco salami-foto salami-snapshot salami-cam-preview salami-video salami-fotos-list
+BINS = raw10bmp raw10jpg raw10pipe raw10preview raw10avg bmp-sanear \
+       afavg exposcan hdrraw lscgen cfatest hdrfuse
+SCRIPTS = salami-foco salami-foto salami-snapshot salami-cam-preview salami-video \
+          salami-fotos-list capturar-hdr-raws
 
 all: $(BINS)
 
@@ -21,6 +23,18 @@ raw10avg: raw10avg.c
 	$(CC) $(CFLAGS) -o $@ $<
 bmp-sanear: bmp-sanear.c
 	$(CC) $(CFLAGS) -o $@ $<
+afavg: afavg.c
+	$(CC) $(CFLAGS) -o $@ $< -lm
+exposcan: exposcan.c
+	$(CC) $(CFLAGS) -o $@ $<
+hdrraw: hdrraw.c raw10.h
+	$(CC) $(CFLAGS) -o $@ $< -lm
+lscgen: lscgen.c raw10.h
+	$(CC) $(CFLAGS) -o $@ $< -lm
+cfatest: cfatest.c raw10.h
+	$(CC) $(CFLAGS) -o $@ $< -lm
+hdrfuse: hdrfuse.c raw10.h
+	$(CC) $(CFLAGS) -o $@ $< -lm
 
 install: all
 	install -d $(DESTDIR)$(PREFIX)/bin
@@ -28,6 +42,9 @@ install: all
 	install -m 755 $(SCRIPTS) $(DESTDIR)$(PREFIX)/bin/
 	install -m 755 rotate24 $(DESTDIR)$(PREFIX)/bin/
 	install -m 755 mkavi.py $(DESTDIR)$(PREFIX)/bin/
+	# ayudantes de captura historicos que viven en /home en el movil
+	install -m 755 afavg $(DESTDIR)$(PREFIX)/bin/afavg
+	install -m 755 exposcan $(DESTDIR)$(PREFIX)/bin/exposcan
 
 clean:
 	rm -f $(BINS)

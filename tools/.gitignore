@@ -1,0 +1,13 @@
+# Binarios compilados: se generan con "make" (no se versionan)
+raw10bmp
+raw10jpg
+raw10pipe
+raw10preview
+raw10avg
+bmp-sanear
+afavg
+exposcan
+hdrraw
+lscgen
+cfatest
+hdrfuse

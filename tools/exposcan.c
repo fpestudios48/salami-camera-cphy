@@ -114,6 +114,10 @@ static int video_setup(void) {
     return 0;
 }
 
+/* Devuelve el buffer SIN reencolarlo: reencolar antes de escribir el RAW deja
+ * que el DMA lo sobrescriba a mitad de escritura (frames corruptos y medias
+ * que no siguen a la exposicion). Se libera con release(). */
+static int g_idx = -1;
 static int grab(uint8_t **out) {
     struct v4l2_buffer b;
     for (int i = 0; i < 20; i++) {
@@ -123,11 +127,20 @@ static int grab(uint8_t **out) {
             if (errno == EAGAIN) { usleep(10000); continue; }
             perror("DQBUF"); return -1;
         }
-        *out = bufs[b.index];
-        if (ioctl(vfd, VIDIOC_QBUF, &b) < 0) { perror("QBUF2"); return -1; }
+        g_idx = b.index;
+        *out = bufs[g_idx];
         return 0;
     }
     return -1;
+}
+static void release_buf(void) {
+    if (g_idx < 0) return;
+    struct v4l2_buffer b; struct v4l2_plane planes[1];
+    memset(&b, 0, sizeof b); memset(planes, 0, sizeof planes);
+    b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE; b.memory = V4L2_MEMORY_MMAP;
+    b.index = g_idx; b.m.planes = planes; b.length = 1;
+    ioctl(vfd, VIDIOC_QBUF, &b);
+    g_idx = -1;
 }
 
 static int i2c_open_vcm(void) {
@@ -156,8 +169,10 @@ int main(int argc, char **argv) {
     const char *subdev = "/dev/v4l-subdev30";
     int exposures[8] = {800, 3400, 12000, 0, 0, 0, 0, 0};
     int nexp = 3, gain = 64, vblank = 0, focus = -1, direct = 0;
+    const char *outdir = "/tmp";   /* /tmp es tmpfs de 512 MB: los RAW van a /home */
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-d") && i + 1 < argc) video = argv[++i];
+        if (!strcmp(argv[i], "-o") && i + 1 < argc) outdir = argv[++i];
+        else if (!strcmp(argv[i], "-d") && i + 1 < argc) video = argv[++i];
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) subdev = argv[++i];
         else if (!strcmp(argv[i], "-g") && i + 1 < argc) gain = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-b") && i + 1 < argc) vblank = atoi(argv[++i]);
@@ -187,12 +202,17 @@ int main(int argc, char **argv) {
         struct v4l2_control gc = { .id = V4L2_CID_EXPOSURE };
         ioctl(sfd, VIDIOC_G_CTRL, &gc);
         usleep(1500000);
-        for (int k = 0; k < 8; k++) if (grab(&frame) < 0) break;
-        double v = sharpness(frame);
-        printf("exposicion=%d (ctrl=%d) media=%.1f lapvar=%.2f\n", exposures[i], gc.value, frame_mean(frame), v);
-        snprintf(path, sizeof path, "/tmp/expo-%d.raw", exposures[i]);
-        FILE *f = fopen(path, "wb");
-        if (f) { fwrite(frame, 1, fsize, f); fclose(f); printf("  guardado %s\n", path); }
+        for (int k = 0; k < 8; k++) {
+            if (grab(&frame) < 0) break;
+            /* descartar los frames de asentamiento, liberando cada buffer */
+            if (k < 7) { release_buf(); continue; }
+            double v = sharpness(frame);
+            printf("exposicion=%d (ctrl=%d) media=%.1f lapvar=%.2f\n", exposures[i], gc.value, frame_mean(frame), v);
+            snprintf(path, sizeof path, "%s/expo-%d.raw", outdir, exposures[i]);
+            FILE *f = fopen(path, "wb");
+            if (f) { fwrite(frame, 1, fsize, f); fclose(f); printf("  guardado %s\n", path); }
+            release_buf();
+        }
     }
     enum v4l2_buf_type t = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
     ioctl(vfd, VIDIOC_STREAMOFF, &t);

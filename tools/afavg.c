@@ -81,6 +81,9 @@ static int video_setup(void) {
     return 0;
 }
 
+/* Devuelve el buffer SIN reencolarlo: si se hace QBUF antes de leer, el DMA
+ * puede sobrescribirlo mientras se procesa (ruido/tearing en las metricas). */
+static int g_idx = -1;
 static uint8_t *grab(void) {
     struct v4l2_buffer b; struct v4l2_plane planes[1];
     for (int i = 0; i < 40; i++) {
@@ -88,11 +91,61 @@ static uint8_t *grab(void) {
         b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE; b.memory = V4L2_MEMORY_MMAP;
         b.m.planes = planes; b.length = 1;
         if (ioctl(vfd, VIDIOC_DQBUF, &b) < 0) { if (errno == EAGAIN) { usleep(10000); continue; } return NULL; }
-        uint8_t *f = bufs[b.index];
-        if (ioctl(vfd, VIDIOC_QBUF, &b) < 0) return NULL;
-        return f;
+        g_idx = b.index;
+        return bufs[g_idx];
     }
     return NULL;
+}
+static void release_buf(void) {
+    if (g_idx < 0) return;
+    struct v4l2_buffer b; struct v4l2_plane planes[1];
+    memset(&b, 0, sizeof b); memset(planes, 0, sizeof planes);
+    b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE; b.memory = V4L2_MEMORY_MMAP;
+    b.index = g_idx; b.m.planes = planes; b.length = 1;
+    ioctl(vfd, VIDIOC_QBUF, &b);
+    g_idx = -1;
+}
+
+/* Metricas globales del muestreo (una sola ventana reutilizada). */
+static int roiw, roih;
+static uint32_t *acc_g;
+
+/* Mide el contraste normalizado en una posicion de foco. Devuelve -1 si no
+ * llegan frames. Espera al VCM, descarta los primeros frames (STREAMON) y
+ * promedia navg frames. */
+static double medir_pos(int p, int navg) {
+    set_focus(p);
+    usleep(getenv("AF_SETTLE") ? atoi(getenv("AF_SETTLE")) : 250000);
+    for (int fl = 0; fl < 8; fl++) if (grab()) release_buf();
+    memset(acc_g, 0, (size_t)roiw*roih*sizeof(uint32_t));
+    int ok = 0;
+    for (int k = 0; k < navg; k++) {
+        uint8_t *f = grab();
+        if (!f) break;
+        for (int y = 0; y < roih; y++) {
+            int yy = y*4 + 2;
+            const uint8_t *row = f + (size_t)yy * bpl;
+            uint32_t *dst = acc_g + (size_t)y*roiw;
+            for (int x = 0; x < roiw; x++) {
+                int xx = x*4 + 2;
+                if (((xx + yy) & 1) == 0) xx++;
+                dst[x] += px10(row, xx);
+            }
+        }
+        release_buf();
+        ok++;
+    }
+    if (!ok) return -1.0;
+    double sumg = 0, sumgrad = 0; long n = 0;
+    for (int y = 1; y < roih-1; y++) {
+        for (int x = 1; x < roiw-1; x++) {
+            double c = (double)acc_g[(size_t)y*roiw + x] / ok;
+            double gx = fabs((double)acc_g[(size_t)y*roiw + x+1]/ok - c);
+            double gy = fabs((double)acc_g[(size_t)(y+1)*roiw + x]/ok - c);
+            sumgrad += gx + gy; sumg += c; n++;
+        }
+    }
+    return (n && sumg > 1.0) ? sumgrad / sumg : 0.0;
 }
 
 int main(int argc, char **argv) {
@@ -111,55 +164,66 @@ int main(int argc, char **argv) {
     if (video_setup() < 0) return 2;
     usleep(300000);
     if (i2c_wr(0x02, 0x00) < 0) fprintf(stderr, "aviso: no se pudo activar VCM\n");
-    int roiw = W/4, roih = H/4; /* frame completo, muestreo cada 4 px */
-    uint32_t *acc = calloc((size_t)roiw*roih, sizeof(uint32_t));
-    if (!acc) return 2;
+    roiw = W/4; roih = H/4; /* frame completo, muestreo cada 4 px */
+    acc_g = calloc((size_t)roiw*roih, sizeof(uint32_t));
+    double metricas[256]; int posiciones[256]; int npos = 0;
+    if (!acc_g) return 2;
     int best = -1; double bestv = -1;
     for (int p = start; p <= end; p += step) {
-        set_focus(p);
-        usleep(40000);
-        memset(acc, 0, (size_t)roiw*roih*sizeof(uint32_t));
-        int ok = 0;
-        for (int k = 0; k < navg; k++) {
-            uint8_t *f = grab();
-            if (!f) break;
-            for (int y = 0; y < roih; y++) {
-                int yy = y*4 + 2;
-                const uint8_t *row = f + (size_t)yy * bpl;
-                uint32_t *dst = acc + (size_t)y*roiw;
-                for (int x = 0; x < roiw; x++) {
-                    int xx = x*4 + 2;
-                    if (((xx + yy) & 1) == 0) xx++;
-                    dst[x] += px10(row, xx);
-                }
-            }
-            ok++;
-        }
-        if (!ok) continue;
-        double sumg = 0, sumgrad = 0; long n = 0;
-        for (int y = 1; y < roih-1; y++) {
-            for (int x = 1; x < roiw-1; x++) {
-                double c = (double)acc[(size_t)y*roiw + x] / ok;
-                double gx = fabs((double)acc[(size_t)y*roiw + x+1]/ok - c);
-                double gy = fabs((double)acc[(size_t)(y+1)*roiw + x]/ok - c);
-                sumgrad += gx + gy; sumg += c; n++;
-            }
-        }
-        double v = (n && sumg > 1.0) ? sumgrad / sumg : 0.0;
+        double v = medir_pos(p, navg);
+        if (v < 0) continue;
         printf("pos=0x%02x metrica=%.6f\n", p, v);
+        if (npos < 256) { posiciones[npos] = p; metricas[npos] = v; npos++; }
         if (v > bestv) { bestv = v; best = p; }
     }
+    /* Estabilidad: repetir la medida en el mejor punto; si la metrica cambia
+     * mas de un 5 %, la escena no es estatica y el AF no es fiable. */
+    double dif_rel = 0;
+    if (best >= 0) {
+        double v2 = medir_pos(best, navg);
+        if (v2 >= 0 && bestv > 1e-9) dif_rel = fabs(v2 - bestv) / bestv * 100.0;
+    }
+    /* Prominencia del pico frente a la mediana de la curva: si la escena no
+     * tiene contraste el "mejor" no significa nada. */
+    double mediana = 0;
+    if (npos > 0) {
+        double copia[256];
+        for (int i = 0; i < npos; i++) copia[i] = metricas[i];
+        for (int i = 0; i < npos; i++) for (int j = i+1; j < npos; j++) if (copia[j] < copia[i]) { double t=copia[i];copia[i]=copia[j];copia[j]=t; }
+        mediana = copia[npos/2];
+    }
+    double prominencia = (mediana > 1e-9) ? bestv/mediana : 0.0;
+    printf("estabilidad=%.2f prominencia=%.2f\n", dif_rel, prominencia);
+    /* Refinar el pico con una parabola usando los vecinos del barrido. */
+    int best_idx = -1;
+    for (int i = 0; i < npos; i++) if (posiciones[i] == best) { best_idx = i; break; }
+    if (best_idx > 0 && best_idx < npos-1) {
+        double y0 = metricas[best_idx-1], y1 = metricas[best_idx], y2 = metricas[best_idx+1];
+        double den = (y0 - 2*y1 + y2);
+        double dx = (fabs(den) > 1e-12) ? 0.5*(y0 - y2)/den : 0.0;
+        if (dx > 0.5) dx = 0.5; if (dx < -0.5) dx = -0.5;
+        int fino = (int)lround(best + dx*step);
+        if (fino < 0) fino = 0; if (fino > 255) fino = 255;
+        best = fino;
+    }
+    int rc = 0;
+    if (dif_rel > 5.0) { printf("aviso=escena_inestable\n"); rc = 5; }
+    if (prominencia < 1.20) { printf("aviso=sin_contraste\n"); rc = 6; }
     if (best >= 0) {
         uint8_t *f = grab();
+        if (f) release_buf();
+        set_focus(best);
+        usleep(150000);
+        f = grab();
         if (f) {
-            set_focus(best);
-            usleep(100000);
-            f = grab();
             FILE *o = fopen(out, "wb");
-            if (o && f) { fwrite(f, 1, fsize, o); fclose(o); printf("mejor=0x%02x metrica=%.6f -> %s\n", best, bestv, out); }
+            if (o) { fwrite(f, 1, fsize, o); fclose(o); printf("mejor=0x%02x metrica=%.6f -> %s\n", best, bestv, out); }
             else printf("no se pudo guardar\n");
+            release_buf();
         }
     }
+    free(acc_g);
+    if (rc) return rc;
     enum v4l2_buf_type t = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
     ioctl(vfd, VIDIOC_STREAMOFF, &t);
     close(vfd);

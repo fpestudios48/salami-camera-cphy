@@ -1,0 +1,48 @@
+#!/bin/sh
+# capturar-hdr-raws: captura un juego HDR de 3 exposiciones y conserva los RAW.
+# Uso: capturar-hdr-raws [directorio_salida]
+# Deja en el directorio: af-coarse.raw, af-fine.raw, expo-400.raw, expo-3430.raw,
+# expo-18000.raw y antes.bmp (fusion con los parametros actuales de hdrraw).
+# Necesario para afinar pesos/denoise en el host sin repetir la captura.
+set -u
+# Una sola captura a la vez (dos procesos comparten /dev/video6).
+if command -v flock >/dev/null 2>&1; then
+    exec 9>/run/salami-camera.lock
+    flock -n 9 || { echo "otra captura de camara en curso" >&2; exit 5; }
+fi
+OUTDIR=${1:-/home/cam/hdr-$(date +%Y%m%d-%H%M%S)}
+LOG=$OUTDIR/captura.log
+mkdir -p "$OUTDIR" /home/Pictures
+exec 2>>"$LOG"
+echo "== $(date -Is) capturar-hdr-raws" >>"$LOG"
+for p in $(pidof raw10preview); do kill -9 "$p" 2>/dev/null; done
+killall -9 salami-cam-raw 2>/dev/null
+sleep 1
+for m in qcom_camss imx890 s5k3p9 v4l2_cci videobuf2_v4l2 videobuf2_dma_sg videobuf2_memops videobuf2_common; do
+    rmmod "$m" 2>/dev/null
+done
+sleep 1
+/usr/local/bin/salami-camara-prep >>"$LOG" 2>&1 || { echo "fallo prep"; exit 2; }
+sleep 1
+# 1) AF grueso y fino, guardando los RAW del barrido
+AFOUT=$(/home/afavg -s ${AF_INI:-0x10} -e ${AF_FIN:-0x50} -i ${AF_PASO:-0x08} -n ${AF_N:-6} -o "$OUTDIR/af-coarse.raw" 2>&1)
+echo "$AFOUT" >>"$LOG"
+BEST=$(echo "$AFOUT" | sed -n 's/.*mejor=0x\([0-9a-fA-F]*\).*/\1/p' | head -1)
+[ -n "$BEST" ] || BEST=30
+B=$((0x$BEST)); S=$((B-8)); [ $S -lt 0 ] && S=0; E=$((B+8)); [ $E -gt 255 ] && E=255
+AFOUT2=$(/home/afavg -s $(printf 0x%02x $S) -e $(printf 0x%02x $E) -i 0x02 -n ${AF_N2:-8} -o "$OUTDIR/af-fine.raw" 2>&1)
+echo "$AFOUT2" >>"$LOG"
+FOCUS=$(echo "$AFOUT2" | sed -n 's/.*mejor=0x\([0-9a-fA-F]*\).*/\1/p' | head -1)
+[ -n "$FOCUS" ] || FOCUS=$BEST
+echo "foco_grueso=0x$BEST foco_fino=0x$FOCUS" >>"$LOG"
+# 2) capturar cada exposicion con ese foco
+for e in 400 3430 18000; do
+    /home/exposcan -x $e -g 64 -b 15000 -f 0x$FOCUS >>"$LOG" 2>&1 || { echo "fallo captura $e"; exit 3; }
+    mv -f /tmp/expo-$e.raw "$OUTDIR/expo-$e.raw" 2>/dev/null || { echo "falta /tmp/expo-$e.raw"; exit 3; }
+done
+# 3) fusion con los parametros actuales (referencia "antes")
+/home/camtools/hdrraw "$OUTDIR/antes.bmp" 4096 3072 400,3430,18000 \
+    "$OUTDIR/expo-400.raw" "$OUTDIR/expo-3430.raw" "$OUTDIR/expo-18000.raw" \
+    --black 4 --wb 0.805,1.0,0.959 \
+    --ccm 1.8571,0.72,-1.0182,-0.3529,1.1919,-0.2183,-0.0874,-0.1761,1.3001 >>"$LOG" 2>&1 || { echo "fallo hdrraw"; exit 4; }
+echo "ok $OUTDIR"
