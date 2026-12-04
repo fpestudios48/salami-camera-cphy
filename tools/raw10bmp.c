@@ -125,6 +125,35 @@ int main(int argc, char **argv) {
     double kr = 0.45 * kr_g + 0.55 * kr_w;
     double kb = 0.45 * kb_g + 0.55 * kb_w;
     double kg = 1.0;
+    /* White-patch por percentiles falla con luces recortadas (una bombilla
+     * blanca salia morada). Mejor: pixeles luminosos y poco saturados. */
+    double suma_r = 0, suma_g = 0, suma_b = 0;
+    long cuenta = 0;
+    long saturados = 0;
+    double umbral_lum = 0.70 * (wr > wg ? (wr > wb ? wr : wb) : (wg > wb ? wg : wb));
+    for (size_t i = 0; i < npix; i++) {
+        double r = R[i], g = G[i], b = Bl[i];
+        double mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        double mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        if (mx > 950) saturados++;
+        double lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (lum < umbral_lum) continue;
+        if (mx <= 1 || (mx - mn) > 0.30 * mx) continue;
+        suma_r += r; suma_g += g; suma_b += b; cuenta++;
+    }
+    if (cuenta > (long)(npix / 2000)) {
+        double rr = suma_r / cuenta, gg = suma_g / cuenta, bb = suma_b / cuenta;
+        if (rr > 1 && bb > 1) { kr = gg / rr; kb = gg / bb; }
+        if (kr < 0.6) kr = 0.6;
+        if (kr > 2.2) kr = 2.2;
+        if (kb < 0.6) kb = 0.6;
+        if (kb > 2.2) kb = 2.2;
+    }
+    if (saturados > (long)(npix / 100)) { kr = 0.5 * kr + 0.5; kb = 0.5 * kb + 0.5; }
+    /* Escena sin senal (objetivo tapado o exposicion minima): las ganancias
+     * calculadas sobre ruido se disparan y salen manchas magenta. */
+    if (wg < 40.0) { kr = 1.0; kg = 1.0; kb = 1.0; }
+    else if (wg < 120.0) { kr = 0.5 * kr + 0.5; kb = 0.5 * kb + 0.5; }
     double prf = 1.0, pgf = 1.0, pbf = 1.0;
     if (leer_perfil(&prf, &pgf, &pbf)) { kr = prf; kg = pgf; kb = pbf; }
     if (kr < 0.4) kr = 0.4;
@@ -152,6 +181,17 @@ int main(int argc, char **argv) {
             g = lum + (g - lum) * 1.15;
             b = lum + (b - lum) * 1.15;
             double nr = r / blanco, ng = g / blanco, nb = b / blanco;
+            /* Luces recortadas: desaturar hacia la luminancia en vez de recortar
+             * canal a canal (una bombilla blanca salia verde/morada). */
+            double mx = nr > ng ? (nr > nb ? nr : nb) : (ng > nb ? ng : nb);
+            if (mx > 0.80) {
+                double ff = (mx - 0.80) / 0.20;
+                if (ff > 1.0) ff = 1.0;
+                double lum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+                nr = nr * (1.0 - ff) + lum * ff;
+                ng = ng * (1.0 - ff) + lum * ff;
+                nb = nb * (1.0 - ff) + lum * ff;
+            }
             if (nr > 1) nr = 1;
             if (ng > 1) ng = 1;
             if (nb > 1) nb = 1;
@@ -181,6 +221,8 @@ int main(int argc, char **argv) {
     uint32_t imsz = (uint32_t)imgsz; memcpy(hdr + 34, &imsz, 4);
     fwrite(hdr, 1, 54, f); fwrite(pix, 1, imgsz, f); fclose(f);
     fprintf(stderr, "awb: black=%.0f kr=%.3f kb=%.3f blanco=%.0f\n", black, kr, kb, blanco);
+    fprintf(stderr, "dbg: wg=%.1f wr=%.1f wb=%.1f mr=%.1f mg=%.1f mb=%.1f sat=%ld cnt=%ld npix=%zu\n",
+            wg, wr, wb, mr, mg, mb, saturados, cuenta, npix);
     printf("bmp %dx%d listo (%s)\n", OW, OH, argv[2]);
     return 0;
 }
