@@ -38,6 +38,9 @@ cfatest: cfatest.c raw10.h
 hdrfuse: hdrfuse.c raw10.h
 	$(CC) $(CFLAGS) -o $@ $< -lm
 
+check:
+	./test-herramientas.sh
+
 install: all
 	install -d $(DESTDIR)$(PREFIX)/bin
 	install -m 755 $(BINS) $(DESTDIR)$(PREFIX)/bin/

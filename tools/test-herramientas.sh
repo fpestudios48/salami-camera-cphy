@@ -1,0 +1,50 @@
+#!/bin/sh
+# test-herramientas.sh — pruebas mínimas y reproducibles de las herramientas C.
+#
+# Genera un RAW10 sintético (64x48) y comprueba que raw10dng escribe un DNG con
+# los tags esperados y que raw10bmp/raw10pipe escriben BMP válidos.
+#
+# Uso: ./test-herramientas.sh [directorio-trabajo]
+set -eu
+DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+TMP=${1:-$(mktemp -d)}
+trap 'rm -rf "$TMP"' EXIT
+W=64; H=48
+CC=${CC:-cc}
+for t in raw10dng raw10bmp raw10pipe; do
+    $CC -O2 -I "$DIR" -o "$TMP/$t" "$DIR/$t.c" -lm
+done
+RAW="$TMP/test.raw"
+python3 - "$RAW" "$W" "$H" <<'PY'
+import struct, sys
+raw, W, H = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+vals = [((x*7 + y*3) % 1024) for y in range(H) for x in range(W)]
+out = bytearray()
+for i in range(0, len(vals), 4):
+    v = vals[i:i+4] + [0]*(4-len(vals[i:i+4]))
+    out += bytes([(v[0]>>2)&0xff, (v[1]>>2)&0xff, (v[2]>>2)&0xff, (v[3]>>2)&0xff,
+                  ((v[0]&3)<<6)|((v[1]&3)<<4)|((v[2]&3)<<2)|(v[3]&3)])
+open(raw, 'wb').write(out)
+PY
+
+echo "== raw10dng"
+"$TMP/raw10dng" "$RAW" "$TMP/out.dng" $W $H 64 >/dev/null
+[ -s "$TMP/out.dng" ]
+head -c 4 "$TMP/out.dng" | grep -q 'II\*' || { echo "DNG sin cabecera TIFF"; exit 1; }
+if command -v tiffinfo >/dev/null; then
+    tiffinfo "$TMP/out.dng" 2>/dev/null | grep -q "Image Width: $W" || { echo "DNG sin ancho"; exit 1; }
+    tiffinfo "$TMP/out.dng" 2>/dev/null | grep -q 'DNGVersion' || { echo "DNG sin DNGVersion"; exit 1; }
+fi
+echo "  ok"
+
+echo "== raw10bmp"
+"$TMP/raw10bmp" "$RAW" "$TMP/out.bmp" $W $H 2 2>/dev/null
+[ "$(head -c 2 "$TMP/out.bmp")" = "BM" ] || { echo "BMP invalido"; exit 1; }
+echo "  ok"
+
+echo "== raw10pipe"
+"$TMP/raw10pipe" "$RAW" "$TMP/pipe.bmp" $W $H --black 64 --awb --ae --denoise 2 2>/dev/null
+[ "$(head -c 2 "$TMP/pipe.bmp")" = "BM" ] || { echo "pipe BMP invalido"; exit 1; }
+echo "  ok"
+
+echo "TODO OK"
