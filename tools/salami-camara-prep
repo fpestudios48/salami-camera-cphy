@@ -3,7 +3,7 @@
 # Exit 0 si todo esta listo; 2 si no hay modulos; 3 si falla el media graph.
 LOG=${SALAMI_CAMARA_LOG:-/tmp/salami-camara-prep.log}
 M=""
-for cand in "/lib/modules/$(uname -r)/extra/cphy" "/lib/modules/$(uname -r)/extra/cam"; do
+for cand in "/lib/modules/$(uname -r)/extra/cam" "/lib/modules/$(uname -r)/extra/full" "/lib/modules/$(uname -r)/extra/cphy"; do
     [ -f "$cand/qcom-camss.ko" ] && M="$cand" && break
 done
 [ -z "$M" ] && { echo "sin modulos de camara" >>"$LOG"; exit 2; }
