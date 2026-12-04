@@ -14,6 +14,9 @@
 #include <jpeglib.h>
 
 static int fd; static unsigned char *buf[8]; static size_t buflen[8];
+/* Balance de blancos temporal: evita que el color salte de una escena a otra
+ * y mantiene las ganancias buenas al mover la camara. */
+static double g_kr = 1.0, g_kb = 1.0; static int g_init = 0;
 static int xioctl(int r, unsigned long req, void *arg){int v;do{v=ioctl(r,req,arg);}while(v<0&&errno==EINTR);return v;}
 static int cmp(const void *a,const void *b){float x=*(const float*)a,y=*(const float*)b;return (x>y)-(x<y);}
 static void jpeg_write(const unsigned char *rgb,int W,int H,const char *ruta){
@@ -85,16 +88,21 @@ int main(int argc,char **argv){
             double mx=r>g?(r>b?r:b):(g>b?g:b), mn=r<g?(r<b?r:b):(g<b?g:b);
             if(mx>950)sat++;
             if((r+g+b)/3.0 < 0.70*hi) continue;
-            if(mx<=1 || (mx-mn)>0.30*mx) continue;
+            if(mx<=1 || (mx-mn)>0.40*mx) continue;
             sumr+=r;sumg+=g;sumb+=b;cnt++;
         }
-        if(cnt>npix/2000){double rr2=sumr/cnt,gg2=sumg/cnt,bb2=sumb/cnt;
+        if(cnt>npix/5000){double rr2=sumr/cnt,gg2=sumg/cnt,bb2=sumb/cnt;
             kr=gg2/rr2; kb=gg2/bb2;
             if(kr<0.6)kr=0.6; if(kr>2.0)kr=2.0; if(kb<0.6)kb=0.6; if(kb>2.0)kb=2.0;}
+        else if(g_init){kr=g_kr;kb=g_kb;}
+        else {kr=1.0;kb=1.0;}
         if(sat>npix/100){kr=0.5*kr+0.5;kb=0.5*kb+0.5;}
         if(mg<40){kr=1.0;kb=1.0;}
         FILE *pf=fopen("/root/.config/salami/awb.conf","r");
-        if(pf){double a,bv,c;char l[128];while(fgets(l,sizeof l,pf)){if(sscanf(l,"kr=%lf",&a)==1)kr=a;else if(sscanf(l,"kb=%lf",&bv)==1)kb=bv;}fclose(pf);}
+        if(pf){double a=0,bv=0;char l[128];while(fgets(l,sizeof l,pf)){if(sscanf(l,"kr=%lf",&a)==1)kr=a;else if(sscanf(l,"kb=%lf",&bv)==1)kb=bv;}fclose(pf);}
+        if(!g_init){g_kr=kr;g_kb=kb;g_init=1;}
+        else {g_kr=0.80*g_kr+0.20*kr; g_kb=0.80*g_kb+0.20*kb;}
+        kr=g_kr; kb=g_kb;
         double blanco=hi; if(blanco<128)blanco=128;
         for(size_t i=0;i<npix;i++){double r=rr[i]*kr,g=gg[i],b=bb[i]*kb;
             double lum=0.299*r+0.587*g+0.114*b;
