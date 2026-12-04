@@ -47,4 +47,24 @@ echo "== raw10pipe"
 [ "$(head -c 2 "$TMP/pipe.bmp")" = "BM" ] || { echo "pipe BMP invalido"; exit 1; }
 echo "  ok"
 
+echo "== raw10pipe + perfil sintetico (LSC/CS/CCM/tono)"
+cat > "$TMP/lsc.txt" <<EOF
+2 2
+1.0 1.0 1.0 1.2 1.2 1.2
+1.1 1.1 1.1 1.3 1.3 1.3
+EOF
+cat > "$TMP/cs.txt" <<EOF
+2 2
+1.0 1.0 1.0 1.0 1.0 1.0
+1.0 1.0 1.0 1.0 1.0 1.0
+EOF
+cat > "$TMP/tone.txt" <<EOF
+0.0, 0.0, 0.5, 0.45, 1.0, 1.0,
+EOF
+"$TMP/raw10pipe" "$RAW" "$TMP/pipe2.bmp" $W $H --black 64 --awb --ae --denoise 2 \
+    --lsc "$TMP/lsc.txt" --cs "$TMP/cs.txt" --tone "$TMP/tone.txt" \
+    --ccm 1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0 2>/dev/null
+[ "$(head -c 2 "$TMP/pipe2.bmp")" = "BM" ] || { echo "pipe2 BMP invalido"; exit 1; }
+echo "  ok"
+
 echo "TODO OK"
