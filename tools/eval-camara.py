@@ -19,6 +19,8 @@ VARIANTS = [
     ('bmp',        [BMP, '{raw}', '{out}', '4096', '3072', '2']),
     ('pipe',       [PIPE, '{raw}', '{out}', '4096', '3072', '--black', '64', '--awb', '--ae', '--denoise', '10']),
     ('pipe+lsc',   [PIPE, '{raw}', '{out}', '4096', '3072', '--black', '64', '--lsc', LSC, '--awb', '--ae', '--denoise', '10']),
+    ('pipe+wp',    [PIPE, '{raw}', '{out}', '4096', '3072', '--black', '64', '--ae', '--denoise', '10', '--wb-white']),
+    ('pipe+lsc+wp',[PIPE, '{raw}', '{out}', '4096', '3072', '--black', '64', '--lsc', LSC, '--ae', '--denoise', '10', '--wb-white']),
 ]
 
 def metricas(path):
