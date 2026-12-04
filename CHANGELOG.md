@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `raw10pipe`: BLC, white balance, CCM, gamma, full-resolution demosaic, auto-exposure, DNG
   tone curve, sigma denoise and lens-shading-correction support (`lscgen`).
 - HDR tooling: `hdrfuse` (Mertens exposure fusion), `hdrraw` (radiance-domain merge with
-  automatic black level, ACES tone mapping, local contrast, invalid-pixel repair, `--loglin`),
-  `exposcan`/`expostab` exposure ladders and the `salami-hdr` device script.
+  automatic black level, confidence weights, log-domain levels, edge-preserving denoise,
+  invalid-pixel repair, `--loglin`), `exposcan`/`expostab` exposure ladders and the
+  `salami-foto hdr` mode.
 - `capturar-hdr-raws`: saves the AF and exposure RAW ladder plus a reference fusion, so the
   merge can be tuned on the host without recapturing.
 - `salami-foto`: single capture entry point with `foto` and `hdr` modes (the old `salami-foto3`
