@@ -67,4 +67,14 @@ EOF
 [ "$(head -c 2 "$TMP/pipe2.bmp")" = "BM" ] || { echo "pipe2 BMP invalido"; exit 1; }
 echo "  ok"
 
+echo "== casos de error"
+: > "$TMP/vacio.raw"
+if "$TMP/raw10dng" "$TMP/vacio.raw" "$TMP/no.dng" $W $H 64 >/dev/null 2>&1; then
+    echo "raw10dng acepto un RAW vacio"; exit 1
+fi
+if "$TMP/raw10bmp" "$TMP/no-existe.raw" "$TMP/no.bmp" $W $H 2 >/dev/null 2>&1; then
+    echo "raw10bmp acepto un fichero inexistente"; exit 1
+fi
+echo "  ok"
+
 echo "TODO OK"
