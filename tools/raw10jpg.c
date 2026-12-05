@@ -1,5 +1,9 @@
 /* raw10jpg.c — convierte RAW10 MIPI a JPEG binned 2x2 con libjpeg.
- * Uso: raw10jpg in.raw out.jpg [ancho] [alto] [calidad]
+ * Uso: raw10jpg in.raw out.jpg [ancho] [alto] [calidad] [rotacion]
+ *   rotacion: 0 (por defecto), 90, -90 o 180. Para video vertical se usa
+ *   -90, la misma orientacion que aplica salami-foto con rotate24. La
+ *   rotacion se hace sobre el RGB binned antes de codificar (no toca el
+ *   patron Bayer: el demosaico ya esta hecho).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +18,11 @@ int main(int argc, char **argv) {
     int W = argc > 3 ? atoi(argv[3]) : 4096;
     int H = argc > 4 ? atoi(argv[4]) : 3072;
     int Q = argc > 5 ? atoi(argv[5]) : 82;
+    int ROT = argc > 6 ? atoi(argv[6]) : 0;
+    if (ROT != 0 && ROT != 90 && ROT != -90 && ROT != 180) {
+        fprintf(stderr, "rotacion no soportada: %d (0, 90, -90, 180)\n", ROT);
+        return 2;
+    }
     uint8_t *buf; size_t bufsz;
     if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
     if (bufsz < (size_t)W * H * 10 / 8) { fprintf(stderr, "raw corto\n"); return 1; }
@@ -88,15 +97,35 @@ int main(int argc, char **argv) {
     ci.err = jpeg_std_error(&je);
     jpeg_create_compress(&ci);
     jpeg_stdio_dest(&ci, out);
-    ci.image_width = OW; ci.image_height = OH; ci.input_components = 3; ci.in_color_space = JCS_RGB;
+    /* Rotar el RGB ya binned si se pide (video vertical). */
+    int EW = OW, EH = OH;
+    uint8_t *rgb_rot = NULL;
+    const uint8_t *entrada = rgb;
+    if (ROT != 0) {
+        EW = (ROT == 180) ? OW : OH;
+        EH = (ROT == 180) ? OH : OW;
+        rgb_rot = malloc((size_t)EW * EH * 3);
+        if (!rgb_rot) return 1;
+        for (int y = 0; y < OH; y++) {
+            for (int x = 0; x < OW; x++) {
+                int dx, dy;
+                if (ROT == 90) { dx = OH - 1 - y; dy = x; }
+                else if (ROT == -90) { dx = y; dy = OW - 1 - x; }
+                else { dx = OW - 1 - x; dy = OH - 1 - y; }
+                memcpy(rgb_rot + ((size_t)dy * EW + dx) * 3, rgb + ((size_t)y * OW + x) * 3, 3);
+            }
+        }
+        entrada = rgb_rot;
+    }
+    ci.image_width = EW; ci.image_height = EH; ci.input_components = 3; ci.in_color_space = JCS_RGB;
     jpeg_set_defaults(&ci);
     jpeg_set_quality(&ci, Q, TRUE);
     jpeg_start_compress(&ci, TRUE);
-    while (ci.next_scanline < (JDIMENSION)OH) {
-        JSAMPROW row = rgb + (size_t)ci.next_scanline * OW * 3;
+    while (ci.next_scanline < (JDIMENSION)EH) {
+        JSAMPROW row = (JSAMPROW)(entrada + (size_t)ci.next_scanline * EW * 3);
         jpeg_write_scanlines(&ci, &row, 1);
     }
     jpeg_finish_compress(&ci); jpeg_destroy_compress(&ci); fclose(out);
-    printf("jpg %dx%d %s\n", OW, OH, argv[2]);
+    printf("jpg %dx%d %s\n", EW, EH, argv[2]);
     return 0;
 }

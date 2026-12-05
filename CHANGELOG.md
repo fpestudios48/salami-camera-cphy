@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.25.0] - 2026-12-05
+
+### Added
+
+- `raw10jpg`: optional rotation argument (`0|90|-90|180`, default `0`) applied to the
+  binned RGB before JPEG encoding, so portrait video frames (or rotated stills) can be
+  encoded directly. The Bayer demosaic is unaffected: the rotation happens after the
+  2x2 binning, and the default output is byte-identical to the previous version.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added
