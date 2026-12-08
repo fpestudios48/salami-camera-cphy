@@ -8,7 +8,7 @@ BIN=$ROOT/proyecto-salami/bin
 IMG=$ROOT/_artifacts/salami-images-2026-11-30
 ART=$ROOT/_artifacts/salami-build/camtest-cphy
 UI=$ROOT/proyecto-salami/interfaz/prototipo-2026-12-02
-SSH="ssh -i /home/user/.ssh/id_ed25519 -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes root@PHONE_IP"
+SSH="ssh -i $HOME/.ssh/id_ed25519 -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes root@PHONE_IP"
 SEGUNDOS=""
 while [ $# -gt 0 ]; do case "$1" in --seconds) SEGUNDOS=$2; shift 2;; *) echo "uso: $0 [--seconds N]"; exit 2;; esac; done
 RESTAURADO=0
@@ -40,7 +40,7 @@ else
     printf "Pulsa ENTER para volver a #106... "; read -r _ || true
 fi
 echo "== capturando una ultima foto de referencia"
-$SSH "/usr/local/bin/salami-foto >/dev/null 2>&1 || true; ls -la /home/Pictures/ultima.bmp 2>/dev/null || true" 2>&1 | tail -2
+$SSH "/usr/local/bin/salami-foto >/dev/null 2>&1 || true; ls -la \$HOME/Pictures/ultima.bmp 2>/dev/null || true" 2>&1 | tail -2
 "$BIN/salami-safe-test.sh" "$IMG/boot-flash1.img" 180 | tail -2
 RESTAURADO=1
 systemctl --user start salami-guard.service; sleep 2; systemctl --user is-active salami-guard.service

@@ -1,6 +1,6 @@
 #!/bin/sh
 # salami-snapshot: pide un frame completo al preview en curso y lo convierte.
-LOG=/tmp/salami-snapshot.log; OUT=/home/Pictures/ultima.bmp
+LOG=/tmp/salami-snapshot.log; OUT=$HOME/Pictures/ultima.bmp
 exec 2>>"$LOG"; echo "== $(date -Is) snapshot" >>"$LOG"
 if [ -z "$(pidof raw10preview)" ]; then /usr/local/bin/salami-foto; exit $?; fi
 rm -f /tmp/salami-capture.raw /tmp/salami-capture.req
@@ -17,5 +17,5 @@ if [ ! -s /tmp/salami-capture.raw ]; then echo "sin frame" >>"$LOG"; exit 3; fi
 /usr/local/bin/raw10bmp /tmp/salami-capture.raw "$OUT.orig" 4096 3072 2 >>"$LOG" 2>&1 || exit 4
 if python3 /usr/local/bin/rotate24 "$OUT.orig" "$OUT" -90 >>"$LOG" 2>&1; then rm -f "$OUT.orig"; else mv -f "$OUT.orig" "$OUT"; fi
 [ -x /usr/local/bin/bmp-sanear ] && /usr/local/bin/bmp-sanear "$OUT" "$OUT.san" >>"$LOG" 2>&1 && mv -f "$OUT.san" "$OUT"
-cp -f "$OUT" "/home/Pictures/ultima-$(date +%Y%m%d-%H%M%S).bmp" 2>/dev/null || true
+cp -f "$OUT" "$HOME/Pictures/ultima-$(date +%Y%m%d-%H%M%S).bmp" 2>/dev/null || true
 rm -f /tmp/salami-capture.raw; echo "ok"

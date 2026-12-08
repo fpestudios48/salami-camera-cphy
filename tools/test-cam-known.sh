@@ -7,7 +7,7 @@ BIN=$ROOT/proyecto-salami/bin
 IMG=$ROOT/_artifacts/salami-images-2026-11-30
 ART=$ROOT/_artifacts/salami-build/camtest-cphy
 UI=$ROOT/proyecto-salami/interfaz/prototipo-2026-12-02
-SSH="ssh -i /home/user/.ssh/id_ed25519 -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes root@PHONE_IP"
+SSH="ssh -i $HOME/.ssh/id_ed25519 -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes root@PHONE_IP"
 BMP=/tmp/salami-foto-known.bmp
 PNG=/tmp/salami-foto-known.png
 echo "== $(date -Is) prueba camara conocida"
@@ -27,8 +27,8 @@ echo "== modulos conocidos"
 $SSH "mkdir -p /lib/modules/\$(uname -r)/extra/cphy" 2>/dev/null
 for f in videobuf2-common videobuf2-memops videobuf2-dma-sg videobuf2-v4l2 v4l2-cci qcom-camss imx890 s5k3p9; do cat "$ART/$f.ko" | $SSH "cat > /lib/modules/\$(uname -r)/extra/cphy/$f.ko"; done
 echo "== captura"
-$SSH "/usr/local/bin/salami-foto; ls -la /home/Pictures/ultima.bmp; cat /tmp/salami-foto.log | tail -3" 2>&1 | tail -6
-$SSH "cat /home/Pictures/ultima.bmp" > "$BMP" 2>/dev/null; ls -la "$BMP"
+$SSH "/usr/local/bin/salami-foto; ls -la \$HOME/Pictures/ultima.bmp; cat /tmp/salami-foto.log | tail -3" 2>&1 | tail -6
+$SSH "cat \$HOME/Pictures/ultima.bmp" > "$BMP" 2>/dev/null; ls -la "$BMP"
 if [ -s "$BMP" ]; then python3 - "$BMP" "$PNG" <<'PY'
 import sys
 from PIL import Image

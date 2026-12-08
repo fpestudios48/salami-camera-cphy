@@ -25,7 +25,7 @@ El script:
 ## Obturador
 
 - El boton redondo dispara `salami-foto`, que captura RAW10 del IMX890, lo convierte a BMP en el
-  propio movil y guarda `/home/Pictures/ultima.bmp` (y una copia con fecha).
+  propio movil y guarda `~/Pictures/ultima.bmp` (y una copia con fecha).
 - La app recarga la ultima foto como visor. En un kernel sin camara muestra el aviso
   "Sin camara en este kernel" y no finge una imagen.
 - Si el frame sale plano, la camara esta tapada o apuntando a una superficie uniforme; apunta a una
@@ -52,7 +52,7 @@ El script:
 ## Validacion del obturador de la app (2-dic 22:49)
 
 - Probado en hardware con el kernel de camara: el boton de la app ejecuta `salami-foto`, guarda
-  `/home/Pictures/ultima.bmp` y muestra el aviso "Foto guardada" con la captura en el visor.
+  `~/Pictures/ultima.bmp` y muestra el aviso "Foto guardada" con la captura en el visor.
 - Para pruebas sin tocar la pantalla se puede crear `/tmp/salami-camara-autoshot`; la app dispara
   una vez cuando la camara esta disponible (hook de desarrollo).
 - Captura de la prueba: `_artifacts/salami-ui/prototipo-real-2026-12-02/41-camara-foto-guardada.png`.
@@ -67,7 +67,7 @@ El script:
 ## Video MJPEG (2-dic 23:12)
 
 - Modo **Video**: el obturador ejecuta `salami-video`, que captura 10 frames RAW10, los convierte a
-  JPEG 2048x1536 en el movil y los empaqueta en un **AVI MJPEG** de 10 fps en `/home/Videos/`.
+  JPEG 2048x1536 en el movil y los empaqueta en un **AVI MJPEG** de 10 fps en `~/Videos/`.
 - Validado en hardware: `video-20261202-231012.avi` (14,9 MB, 10 frames, MJPEG 2048x1536); `ffprobe`
   lo reconoce y se restaura #106 al terminar.
 - Herramientas: `raw10jpg` (C + libjpeg) y `mkavi.py` (Python puro); `salami-video [frames] [fps]`.

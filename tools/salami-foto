@@ -33,12 +33,12 @@ case "$MODO" in
     *) echo "uso: salami-foto [foto|hdr] [salida.bmp]" >&2; exit 2 ;;
 esac
 if [ -z "$OUT" ]; then
-    if [ "$MODO" = hdr ]; then OUT=/home/Pictures/hdr-$TS.bmp; else OUT=/home/Pictures/foto-$TS.bmp; fi
+    if [ "$MODO" = hdr ]; then OUT=$HOME/Pictures/hdr-$TS.bmp; else OUT=$HOME/Pictures/foto-$TS.bmp; fi
 fi
 LOG=/tmp/salami-foto-$MODO.log
 # Los RAW10 son 15,7 MB cada uno y /tmp es tmpfs de 512 MB: van a $HOME/cam.
 RAWDIR=${SALAMI_RAW_DIR:-$HOME/cam/raw}
-mkdir -p /home/Pictures "$RAWDIR"
+mkdir -p "$HOME/Pictures" "$RAWDIR"
 exec 2>>"$LOG"
 echo "== $(date -Is) salami-foto $MODO" >>"$LOG"
 
@@ -127,6 +127,6 @@ case "$MODO" in
     "$TOOLS/hdrraw" "$OUT" 4096 3072 400,3430,18000 $RAWDIR/expo-400.raw $RAWDIR/expo-3430.raw $RAWDIR/expo-18000.raw --wb 0.805,1.0,0.959 --ccm 1.8571,0.72,-1.0182,-0.3529,1.1919,-0.2183,-0.0874,-0.1761,1.3001 --denoise 25 --contrast 0.45 >>"$LOG" 2>&1 || { echo "fallo_hdr"; exit 4; }
     ;;
 esac
-if [ "$MODO" = hdr ]; then COPIA=/home/Pictures/hdr-$TS.bmp; else COPIA=/home/Pictures/foto-$TS.bmp; fi
+if [ "$MODO" = hdr ]; then COPIA=$HOME/Pictures/hdr-$TS.bmp; else COPIA=$HOME/Pictures/foto-$TS.bmp; fi
 cp -f "$OUT" "$COPIA" 2>/dev/null
 echo "ok $OUT"

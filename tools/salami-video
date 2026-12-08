@@ -4,7 +4,7 @@
 # shellcheck source=/dev/null
 [ -r /usr/local/bin/salami-env.sh ] && . /usr/local/bin/salami-env.sh; export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/0}"
 LOG=/tmp/salami-video.log
-OUTDIR=${SALAMI_VIDEOS_DIR:-/home/Videos}
+OUTDIR=${SALAMI_VIDEOS_DIR:-$HOME/Videos}
 N=${1:-3}; FPS=${2:-10}
 mkdir -p "$OUTDIR"; exec 2>>"$LOG"
 echo "== $(date -Is) video $N frames" >>"$LOG"

@@ -14,7 +14,7 @@ fi
 BASE=${SALAMI_HDR_DIR:-$HOME/cam}
 OUTDIR=${1:-$BASE/hdr-$(date +%Y%m%d-%H%M%S)}
 LOG=$OUTDIR/captura.log
-mkdir -p "$OUTDIR" /home/Pictures
+mkdir -p "$OUTDIR" "$HOME/Pictures"
 exec 2>>"$LOG"
 echo "== $(date -Is) capturar-hdr-raws" >>"$LOG"
 for p in $(pidof raw10preview); do kill -9 "$p" 2>/dev/null; done
