@@ -14,7 +14,7 @@ done
 - `0005` IMX890 V4L2 sensor driver (new file).
 - `0006`/`0007` Kconfig/Makefile entries for the sensor.
 - `../dtb/camera-nodes-snippet.dts` is the device-specific DT snippet (CSIPHY2/CSID2/VFE2, CCI,
-  regulators, sensor@1a); it depends on the OnePlus 11 mainline device tree and is not a generic patch.
+  regulators, sensor@10); it depends on the OnePlus 11 mainline device tree and is not a generic patch.
 
 Tested: `patch -p1 --dry-run` clean on the upstream v7.3-rc5 files, and the resulting modules build
 with `CONFIG_VIDEO_QCOM_CAMSS=m`, `CONFIG_VIDEO_IMX890=m`, `CONFIG_VIDEO_S5K3P9=m`,
