@@ -1,0 +1,33 @@
+DTB diff, phandles normalised
+=============================
+
+Evidence level: measured (host, decompiled DTBs). Hex values replaced by <#> so
+that phandle renumbering does not hide the real change. This is the whole diff.
+
+normalized diff lines: 21
+--- camfix(normalized)
++++ nuevo(normalized)
+@@ -3363,4 +3363,6 @@
+ 					cam_vio-supply = <#>;
+ 					cam_vaf-supply = <#>;
++					cam_v_custom1-supply = <#>;
++					cam_v_custom2-supply = <#>;
+ 
+ 					port {
+@@ -6049,4 +6051,5 @@
+ 					regulator-max-microvolt = <#>;
+ 					regulator-initial-mode = <#>;
++					phandle = <#>;
+ 				};
+ 
+@@ -6056,4 +6059,5 @@
+ 					regulator-max-microvolt = <#>;
+ 					regulator-initial-mode = <#>;
++					phandle = <#>;
+ 				};
+ 
+
+Interpretation: two supply properties are added, and the two LDO nodes they
+reference get a phandle because now something references them. No node is
+added or removed (1,085 nodes before and after); the remaining diff is the
+uniform phandle renumbering that follows any new reference.

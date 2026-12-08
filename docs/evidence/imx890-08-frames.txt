@@ -1,0 +1,23 @@
+Frames and exposure  (#259, boot 5d48763e)
+==========================================
+
+Evidence level: measured, 2026-12-08 18:53-19:07 CET. Frames are 4096x3072
+RAW10 (SRGGB10), 15,728,640 bytes each, captured with the torch on.
+
+Exposure changed with the stream already open (frame 0 at 3400, control applied
+at frame 10):
+
+    exposure  frame md5                          p99.9/1023  saturated
+    8         ba200aaf3ad65f3f602b43325d5fe18b   66.4        0.000 %
+    100       f6da31e4311d439a84a9f90792822f81   75.6        0.001 %
+    3400      29027af54d80baa7aeb5456d9728396c   457.8       0.019 %
+
+Control for the method: with the stream closed, the same three exposure values
+read p99.9 = 66.4 / 71.8 / 71.9 (frames f8/f100/f3400, md5 27a6f099 /
+bafe74ac / ab8d411b). The mode table rewrites the exposure registers on
+STREAMON, so only mid-stream controls reach the sensor and the md5 alone is
+not proof.
+
+The earlier failure state was a constant frame: every pixel 0x347, md5
+258102f5, identical for exposures 8/100/3400 and with the vendor init module
+enabled or not. Measured on 2026-12-08; the raw capture is not retained.

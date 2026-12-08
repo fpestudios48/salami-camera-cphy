@@ -4,6 +4,22 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.26.0] - 2026-12-09
+
+### Added
+
+- `docs/imx890-power-rails.md`: measured note on the IMX890 power rails (I2C address 0x10,
+  the six `cam_*` supplies, the C-PHY lock), with the device-tree and dmesg evidence under
+  `docs/evidence/`.
+
+### Fixed
+
+- `sm8550-oneplus-salami.dts`: the IMX890 node moved from `sensor@1a` with
+  `avdd/dvdd/dovdd` to `sensor@10` with the six `cam_*` supplies the driver requests; the
+  three PM8010 LDOs used by the module are now declared, so no supply falls back to a dummy
+  regulator.
+- `patches/README.md`: the device-tree snippet description names `sensor@10`.
+
 ## [2.25.0] - 2026-12-05
 
 ### Added

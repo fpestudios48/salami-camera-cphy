@@ -7,13 +7,12 @@ C-PHY link plus the Samsung S5K3P9 front sensor, on Linux v7.3-rc5.
 
 - RAW10 4096x3072 photo, 2048x1536 MJPEG video and front camera validated.
 - Contrast autofocus: afscan/afavg sweeps, unstable scenes retried; the VCM leaves standby after STREAMON.
-- HDR: three exposures per stream merged by hdrraw (auto black level, confidence weights,
-  log-domain levels, edge-preserving denoise) or hdrfuse.
+- HDR: three exposures per stream merged by hdrraw (auto black level, confidence weights, log-domain levels, edge-preserving denoise) or hdrfuse.
 - Persistent preview and full-RAW snapshots from the running V4L2 stream.
 - One capture entry point: `salami-foto [foto|hdr]`; `capturar-hdr-raws` keeps the RAW ladder.
 - Daily kernel recipe: exact #106 DTB + camera overlay; battery, audio and ADSP stay enabled.
-- Known limits: colour/white balance uncalibrated; binned mode only (no 8192x6144);
-  validated on the boot_b #106 kernel/module pair.
+- IMX890 power rails: the node needs I2C 0x10 and all six `cam_*` supplies; with fewer, rails stay dummy and the C-PHY link never locks ([docs/imx890-power-rails.md](docs/imx890-power-rails.md)).
+- Known limits: colour/white balance uncalibrated; binned mode only (no 8192x6144); validated on the boot_b #106 kernel/module pair.
 
 ## Contents
 
@@ -21,7 +20,7 @@ C-PHY link plus the Samsung S5K3P9 front sensor, on Linux v7.3-rc5.
   Kconfig/Makefile); apply in numeric order, see patches/README.md.
 - `dtb/`: device-tree snippet for the camera nodes.
 - `tools/`: preview, photo/video, RAW converters (raw10pipe), HDR and autofocus tools, tests.
-- `docs/`: capture evidence, limits and the daily-kernel notes.
+- `docs/`: capture evidence, limits, the daily-kernel notes and the IMX890 power-rail note with its evidence (2026-12-08).
 
 ## Build
 

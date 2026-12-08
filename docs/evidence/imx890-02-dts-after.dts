@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-2.0-only
+//
+// IMX890 device-tree node after the fix: address 0x10 and the six supplies
+// the driver requests. Each supply resolves to the same PM8010 LDO as in the
+// vendor device tree. Whitespace normalised.
+//
+// Source: arch/arm64/boot/dts/qcom/sm8550-oneplus-salami.dts, Linux v7.3-rc5
+// with the OnePlus 11 (salami) mainline port. DTB sha256 of the boot used for
+// the measurements: 90a5bbdf94f119be91252553b6257f6a43eebc3c8eceb4490fceb08ce0156a7d
+
+&cci0_i2c0 {
+	imx890: sensor@10 {
+		compatible = "sony,imx890";
+		reg = <0x10>;
+		clocks = <&camcc CAM_CC_MCLK2_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK2_CLK>;
+		assigned-clock-rates = <19200000>;
+		reset-gpios = <&tlmm 117 GPIO_ACTIVE_LOW>;
+		pinctrl-0 = <&cam2_default>;
+		pinctrl-names = "default";
+		cam_vana-supply = <&vreg_l3m_2p8>;
+		cam_v_custom1-supply = <&vreg_l5m_1p8>;
+		cam_vdig-supply = <&vreg_l1m_1p104>;
+		cam_vio-supply = <&vreg_l5n>;
+		cam_vaf-supply = <&vreg_l6m_2p8>;
+		cam_v_custom2-supply = <&vreg_l4m_2p8>;
+		port {
+			imx890_ep: endpoint {
+				clock-lanes = <4>;
+				data-lanes = <0 1 2 3>;
+				link-frequencies = /bits/ 64 <600000000>;
+				remote-endpoint = <&csiphy2_ep7>;
+			};
+		};
+	};
+};

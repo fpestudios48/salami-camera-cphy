@@ -1,0 +1,31 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+Supply names the IMX890 driver requests (quoted from the driver shipped with
+the port, derived from the Linux kernel driver; original copyright 2021 Intel
+Corporation).
+
+static const char * const imx890_supply_names[] = {
+	"cam_vana",	/* L3M 2.8V */
+	"cam_v_custom1",/* L5M 1.8V */
+	"cam_vdig",	/* L1M 1.104V */
+	"cam_vio",	/* L5N 1.8V */
+	"cam_vaf",	/* L6M 2.8V */
+	"cam_v_custom2",/* L4M 2.8V */
+};
+
+and, in the probe:
+
+	/* Get optional DT defined regulators */
+	for (i = 0; i < ARRAY_SIZE(imx890_supply_names); i++)
+		imx890->supplies[i].supply = imx890_supply_names[i];
+
+	ret = devm_regulator_bulk_get(imx890->dev,
+				      ARRAY_SIZE(imx890_supply_names),
+				      imx890->supplies);
+	if (ret)
+		return ret;
+
+With these names, a device-tree property that does not match is not an error:
+the regulator core logs "supply %s not found, using dummy regulator"
+(drivers/regulator/core.c) and returns a dummy regulator. See
+docs/imx890-power-rails.md.
