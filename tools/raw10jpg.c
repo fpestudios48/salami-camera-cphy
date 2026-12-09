@@ -1,9 +1,21 @@
 /* raw10jpg.c — convierte RAW10 MIPI a JPEG binned 2x2 con libjpeg.
- * Uso: raw10jpg in.raw out.jpg [ancho] [alto] [calidad] [rotacion]
- *   rotacion: 0 (por defecto), 90, -90 o 180. Para video vertical se usa
- *   -90, la misma orientacion que aplica salami-foto con rotate24. La
- *   rotacion se hace sobre el RGB binned antes de codificar (no toca el
- *   patron Bayer: el demosaico ya esta hecho).
+ * Uso: raw10jpg in.raw out.jpg [ancho] [alto] [calidad] [rotacion] [--black N]
+ *   rotacion: 0 (por defecto), 90, -90 o 180. Para foto vertical se usa -90,
+ *   la misma orientacion que aplica rotate24; la rotacion se hace sobre el RGB
+ *   binned antes de codificar (el demosaico ya esta hecho).
+ *   --black N: pedestal negro del sensor (por defecto 64, el del IMX890).
+ *
+ * Balance de blancos (2026-12-09):
+ *  - Sin perfil calibrado se mantiene el comportamiento historico (gris-mundo
+ *    sobre el RAW tal cual): no cambia ninguna foto que ya funcionaba.
+ *  - Con /root/.config/salami/awb.conf (lo escribe salami-awb-calibrar con una
+ *    pared blanca) se resta el pedestal y se aplican las ganancias kr/kg/kb
+ *    del perfil. Antes este conversor -el que guarda la foto- ignoraba
+ *    awb.conf: se calibraba y la foto seguia verde, aunque el preview ya
+ *    saliera bien.
+ *  - Medido 2026-12-09 (folio blanco, RAW lineal): G/R 1.34 con el pedestal
+ *    dentro y 1.97 con el pedestal restado; con el perfil aplicado el folio
+ *    queda G/R 0.97-1.00 (blanco). El pedestal es lo que diluia las ganancias.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,16 +25,43 @@
 #include <jpeglib.h>
 #include "raw10.h"
 
+#ifndef PERFIL_AWB
+#define PERFIL_AWB "/root/.config/salami/awb.conf"
+#endif
+/* Perfil de balance calibrado: /root/.config/salami/awb.conf (kr= kg= kb=). */
+static int leer_perfil(double *kr, double *kg, double *kb) {
+    FILE *f = fopen(PERFIL_AWB, "r");
+    if (!f) return 0;
+    char lin[128]; int vistos = 0;
+    while (fgets(lin, sizeof lin, f)) {
+        double v;
+        if (sscanf(lin, "kr=%lf", &v) == 1) { *kr = v; vistos |= 1; }
+        else if (sscanf(lin, "kg=%lf", &v) == 1) { *kg = v; vistos |= 2; }
+        else if (sscanf(lin, "kb=%lf", &v) == 1) { *kb = v; vistos |= 4; }
+    }
+    fclose(f);
+    return (vistos & 5) == 5;  /* hacen falta kr y kb */
+}
+
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.jpg [w] [h] [calidad]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.jpg [w] [h] [calidad] [rotacion] [--black N]\n", argv[0]); return 2; }
     int W = argc > 3 ? atoi(argv[3]) : 4096;
     int H = argc > 4 ? atoi(argv[4]) : 3072;
     int Q = argc > 5 ? atoi(argv[5]) : 82;
     int ROT = argc > 6 ? atoi(argv[6]) : 0;
+    int black = 64;
+    for (int a = 7; a < argc; a++) {
+        if (!strcmp(argv[a], "--black") && a + 1 < argc) black = atoi(argv[++a]);
+        else { fprintf(stderr, "opcion desconocida: %s\n", argv[a]); return 2; }
+    }
+    if (black < 0) black = 0;
     if (ROT != 0 && ROT != 90 && ROT != -90 && ROT != 180) {
         fprintf(stderr, "rotacion no soportada: %d (0, 90, -90, 180)\n", ROT);
         return 2;
     }
+    double pkr = 1.0, pkg = 1.0, pkb = 1.0;
+    int con_perfil = leer_perfil(&pkr, &pkg, &pkb);
+    if (!con_perfil) black = 0;  /* sin perfil, comportamiento historico */
     uint8_t *buf; size_t bufsz;
     if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
     if (bufsz < (size_t)W * H * 10 / 8) { fprintf(stderr, "raw corto\n"); return 1; }
@@ -40,7 +79,8 @@ int main(int argc, char **argv) {
                 size_t pi = (size_t)y * W + x;
                 if (pi / 4 >= bufsz / 5) continue;
                 r10_unpack(buf, bufsz, pi / 4, p);
-                int v = p[pi % 4];
+                int v = (int)p[pi % 4] - black;
+                if (v < 0) v = 0;
                 if (!(y & 1) && !(x & 1)) { r += v; nr++; }
                 else if ((y & 1) && (x & 1)) { b += v; nb++; }
                 else { g += v; ng++; }
@@ -49,19 +89,22 @@ int main(int argc, char **argv) {
             sr += rr; sg += gg; sb += bb;
             size_t idx = (size_t)(by / 2) * OW + bx / 2;
             lum[idx] = (rr + gg + bb) / 3.0f;
-            rgb[idx * 3 + 0] = 0; rgb[idx * 3 + 1] = 0; rgb[idx * 3 + 2] = 0;
             npix++;
         }
     }
     /* percentiles de luminancia */
     size_t m = 20000; if (npix < m) m = npix;
     float *mu = malloc(m * sizeof(float));
+    if (!mu) return 1;
     size_t k = 0; size_t paso = npix / m; if (!paso) paso = 1;
     for (size_t i = 0; i < npix && k < m; i += paso) mu[k++] = lum[i];
     qsort(mu, k, sizeof(float), r10_cmpf);
     float lo = mu[(size_t)(0.01 * (k ? k - 1 : 0))], hi = mu[(size_t)(0.99 * (k ? k - 1 : 0))];
     if (hi <= lo) hi = lo + 1;
-    double kr = sr > 1 ? sg / sr : 1.0, kb = sb > 1 ? sg / sb : 1.0;
+    free(mu); free(lum);
+    double kr = sr > 1 ? sg / sr : 1.0, kb = sb > 1 ? sg / sb : 1.0, kg = 1.0;
+    const char *metodo = "gris-mundo";
+    if (con_perfil) { kr = pkr; kg = pkg; kb = pkb; metodo = "perfil"; }
     /* segunda pasada: escribir RGB */
     for (int by = 0; by < H; by += 2) {
         for (int bx = 0; bx < W; bx += 2) {
@@ -70,13 +113,14 @@ int main(int argc, char **argv) {
                 size_t pi = (size_t)y * W + x;
                 if (pi / 4 >= bufsz / 5) continue;
                 r10_unpack(buf, bufsz, pi / 4, p);
-                int v = p[pi % 4];
+                int v = (int)p[pi % 4] - black;
+                if (v < 0) v = 0;
                 if (!(y & 1) && !(x & 1)) { r += v; nr++; }
                 else if ((y & 1) && (x & 1)) { b += v; nb++; }
                 else { g += v; ng++; }
             }
             double rr = nr ? r / nr : 0, gg = ng ? g / ng : 0, bb = nb ? b / nb : 0;
-            rr *= kr; bb *= kb;
+            rr *= kr; gg *= kg; bb *= kb;
             double n = (rr + gg + bb) / 3.0;
             double t = (n - lo) / (hi - lo);
             if (t < 0) t = 0;
@@ -97,7 +141,7 @@ int main(int argc, char **argv) {
     ci.err = jpeg_std_error(&je);
     jpeg_create_compress(&ci);
     jpeg_stdio_dest(&ci, out);
-    /* Rotar el RGB ya binned si se pide (video vertical). */
+    /* Rotar el RGB ya binned si se pide. */
     int EW = OW, EH = OH;
     uint8_t *rgb_rot = NULL;
     const uint8_t *entrada = rgb;
@@ -126,6 +170,7 @@ int main(int argc, char **argv) {
         jpeg_write_scanlines(&ci, &row, 1);
     }
     jpeg_finish_compress(&ci); jpeg_destroy_compress(&ci); fclose(out);
-    printf("jpg %dx%d %s\n", EW, EH, argv[2]);
+    printf("jpg %dx%d %s negro=%d kr=%.3f kg=%.3f kb=%.3f %s\n",
+           EW, EH, argv[2], black, kr, kg, kb, metodo);
     return 0;
 }

@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.26.1] - 2026-12-09
+
+### Fixed
+
+- `raw10jpg` reads `/root/.config/salami/awb.conf` (calibrated `kr`/`kg`/`kb`) and subtracts
+  the sensor black pedestal (64) when a profile exists. The still path ignored the profile, so
+  calibrating against a white wall did not change the saved photo. Without a profile the
+  previous behaviour is unchanged. Measured on a white sheet: G/R 1.077 before, 0.991 with the
+  profile applied.
+
+### Added
+
 ## [2.26.0] - 2026-12-09
 
 ### Added
