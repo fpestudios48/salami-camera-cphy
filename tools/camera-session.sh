@@ -1,6 +1,10 @@
 #!/bin/bash
-# camera-session.sh: sesion de camara segura. Flashea el par validado boot-cphy,
-# carga modulos, abre la UI de camara y al terminar restaura #106 y el guard.
+# camera-session.sh: camera session harness (INTERNAL).
+#
+# Host-side flasher from the private development tree: it expects
+# proyecto-salami/ and _artifacts/ next to this repository plus the taller
+# salami-safe-test.sh. It is not a standalone tool for third parties.
+# Set SALAMI_SSH_HOST (phone address) and optionally SALAMI_SSH_KEY.
 # Uso: camera-session.sh [--seconds N]   (por defecto espera ENTER)
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -8,7 +12,7 @@ BIN=$ROOT/proyecto-salami/bin
 IMG=$ROOT/_artifacts/salami-images-2026-11-30
 ART=$ROOT/_artifacts/salami-build/camtest-cphy
 UI=$ROOT/proyecto-salami/interfaz/prototipo-2026-12-02
-SSH="ssh -i $HOME/.ssh/id_ed25519 -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes root@PHONE_IP"
+SSH="ssh -i ${SALAMI_SSH_KEY:-$HOME/.ssh/id_ed25519} -p ${SALAMI_SSH_PORT:-2222} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes root@${SALAMI_SSH_HOST:?define SALAMI_SSH_HOST with the phone address}"
 SEGUNDOS=""
 while [ $# -gt 0 ]; do case "$1" in --seconds) SEGUNDOS=$2; shift 2;; *) echo "uso: $0 [--seconds N]"; exit 2;; esac; done
 RESTAURADO=0

@@ -5,9 +5,9 @@ CFLAGS ?= -O2 -Wall -Wextra
 PREFIX ?= /usr/local
 
 BINS = raw10bmp raw10jpg raw10pipe raw10preview raw10avg bmp-sanear \
-       raw10dng afavg exposcan hdrraw lscgen cfatest hdrfuse
-SCRIPTS = salami-foco salami-foto salami-snapshot salami-cam-preview salami-video \
-          salami-fotos-list capturar-hdr-raws
+       raw10dng afavg afscan exposcan expostab hdrraw lscgen cfatest hdrfuse
+SCRIPTS = salami-camara-prep salami-foco salami-foto salami-snapshot salami-cam-preview \
+          salami-video salami-fotos-list salami-awb-calibrar capturar-hdr-raws
 
 all: $(BINS)
 
@@ -27,7 +27,11 @@ bmp-sanear: bmp-sanear.c
 	$(CC) $(CFLAGS) -o $@ $<
 afavg: afavg.c
 	$(CC) $(CFLAGS) -o $@ $< -lm
+afscan: afscan.c
+	$(CC) $(CFLAGS) -o $@ $< -lm
 exposcan: exposcan.c
+	$(CC) $(CFLAGS) -o $@ $<
+expostab: expostab.c
 	$(CC) $(CFLAGS) -o $@ $<
 hdrraw: hdrraw.c raw10.h
 	$(CC) $(CFLAGS) -o $@ $< -lm

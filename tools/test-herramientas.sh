@@ -6,7 +6,7 @@
 #
 # Uso: ./test-herramientas.sh [directorio-trabajo]
 set -eu
-DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+DIR=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 TMP=${1:-$(mktemp -d)}
 trap 'rm -rf "$TMP"' EXIT
 W=64; H=48

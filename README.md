@@ -27,3 +27,8 @@ C-PHY link plus the Samsung S5K3P9 front sensor, on Linux v7.3-rc5.
 Apply patches/ to v7.3-rc5, enable CONFIG_VIDEO_QCOM_CAMSS=m, CONFIG_VIDEO_IMX890=m,
 CONFIG_VIDEO_S5K3P9=m, CONFIG_V4L2_CCI=m and videobuf2; then follow docs/DAILY-KERNEL-2026-12-03.md.
 Userspace: `cd tools && make && sudo make install` (libjpeg; binaries are not versioned). GPL-2.0-only; only `boot_b` is touched; see `LICENSE`.
+
+Optional Python helpers: `numpy` for `awb-scan.py`, `ccm-scan.py`, `eeprom-otp.py`, `raw10dng.py`
+and `eval-camara.py`; Pillow for `eval-camara.py`. `make check` needs a C compiler. The
+`camera-session.sh` and `test-cam-known.sh` harnesses are internal host flashers and need the
+private development tree next to this repository.

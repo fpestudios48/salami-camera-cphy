@@ -1,13 +1,17 @@
 #!/bin/bash
-# test-cam-known.sh: prueba de captura con el par ya validado boot-cphy.img + sus modulos.
-# Flashea boot-b, captura una foto con salami-foto, la trae al host y restaura #106 al final.
+# test-cam-known.sh: capture test with the validated boot-cphy.img pair (INTERNAL).
+#
+# Host-side flasher from the private development tree: it expects
+# proyecto-salami/ and _artifacts/ next to this repository plus the taller
+# salami-safe-test.sh. It is not a standalone tool for third parties.
+# Set SALAMI_SSH_HOST (phone address) and optionally SALAMI_SSH_KEY.
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BIN=$ROOT/proyecto-salami/bin
 IMG=$ROOT/_artifacts/salami-images-2026-11-30
 ART=$ROOT/_artifacts/salami-build/camtest-cphy
 UI=$ROOT/proyecto-salami/interfaz/prototipo-2026-12-02
-SSH="ssh -i $HOME/.ssh/id_ed25519 -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes root@PHONE_IP"
+SSH="ssh -i ${SALAMI_SSH_KEY:-$HOME/.ssh/id_ed25519} -p ${SALAMI_SSH_PORT:-2222} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes root@${SALAMI_SSH_HOST:?define SALAMI_SSH_HOST with the phone address}"
 BMP=/tmp/salami-foto-known.bmp
 PNG=/tmp/salami-foto-known.png
 echo "== $(date -Is) prueba camara conocida"

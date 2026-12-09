@@ -7,13 +7,18 @@ y neutralidad de las zonas claras (R/G y B/G, ideal 1.0).
 
 Uso: eval-camara.py salida.csv raw1.raw [raw2.raw ...]
 """
-import csv, subprocess, sys, os
+import atexit, csv, os, shutil, subprocess, sys, tempfile
 import numpy as np
 from PIL import Image
 
 BMP = os.environ.get('RAW10BMP', '/tmp/raw10bmp')
 PIPE = os.environ.get('RAW10PIPE', '/tmp/raw10pipe')
 LSC = os.environ.get('LSC', 'lsc-13x17.txt')
+# Cada variante deja un BMP de 4096x3072 (37.7 MB); en /tmp (tmpfs) cinco
+# variantes por RAW llenaban ~188 MB por imagen. Se usa un directorio temporal
+# que se borra al terminar.
+WORK = tempfile.mkdtemp(prefix='eval-camara-')
+atexit.register(shutil.rmtree, WORK, True)
 
 VARIANTS = [
     ('bmp',        [BMP, '{raw}', '{out}', '4096', '3072', '2']),
@@ -54,7 +59,7 @@ def main():
     for raw in raws:
         nombre = os.path.basename(raw)
         for var, cmd in VARIANTS:
-            out = f'/tmp/eval-{nombre}-{var.replace("+","_")}.bmp'
+            out = os.path.join(WORK, f'eval-{nombre}-{var.replace("+","_")}.bmp')
             args = [a.format(raw=raw, out=out) for a in cmd]
             r = subprocess.run(args, capture_output=True)
             if r.returncode != 0 or not os.path.exists(out):

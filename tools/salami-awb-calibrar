@@ -9,6 +9,7 @@
 #
 # Calcula kr/kg/kb con el white-patch de raw10bmp y escribe
 # /root/.config/salami/awb.conf, que raw10bmp aplica en todas las fotos.
+set -u
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/0}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
 RAW="${1:-/tmp/salami-awb.raw}"
@@ -23,6 +24,14 @@ if [ ! -s "$RAW" ]; then
     killall -9 salami-cam-raw 2>/dev/null
     /usr/local/bin/salami-camara-prep >>"$LOG" 2>&1 || { echo "no puedo preparar la camara"; exit 2; }
     sleep 1
+    # 8 frames RAW10 = ~125 MB; /tmp es tmpfs de 512 MB y llenarlo cuelga el panel.
+    LIBRE=$(df -Pk /tmp 2>/dev/null | awk 'NR==2{print $4}')
+    case "$LIBRE" in ''|*[!0-9]*) LIBRE=0 ;; esac
+    if [ "$LIBRE" -lt 180000 ]; then
+        echo "poco hueco en /tmp: ${LIBRE} KB (se necesitan ~150000 KB para 8 frames)"
+        exit 6
+    fi
+    trap 'rm -f /tmp/awb-live.raw /tmp/salami-awb.bmp' EXIT INT TERM
     rm -f /tmp/awb-live.raw
     v4l2-ctl -d /dev/video6 --stream-mmap --stream-count=8 --stream-to=/tmp/awb-live.raw >>"$LOG" 2>&1
     if [ ! -s /tmp/awb-live.raw ]; then echo "sin captura"; exit 3; fi
@@ -38,5 +47,6 @@ BL=$(printf '%s' "$LIN" | sed -n 's/.*blanco=\([0-9.]*\).*/\1/p')
 if [ -z "$KR" ] || [ -z "$KB" ]; then echo "no pude leer las ganancias: $LIN"; exit 5; fi
 case "$KR" in 1.000|1.00|1.0) echo "aviso: la escena no parece blanca (kr=$KR); repite con una pared blanca que llene el encuadre" >&2 ;; esac
 printf 'kr=%s\nkg=1.0\nkb=%s\n' "$KR" "$KB" > "$CONF"
+rm -f /tmp/salami-awb.bmp
 echo "awb.conf: $(cat "$CONF" | tr '\n' ' ')"
 echo "referencia: blanco=$BL kr=$KR kb=$KB"

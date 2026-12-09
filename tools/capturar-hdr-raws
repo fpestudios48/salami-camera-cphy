@@ -32,7 +32,7 @@ echo "$AFOUT" >>"$LOG"
 BEST=$(echo "$AFOUT" | sed -n 's/.*mejor=0x\([0-9a-fA-F]*\).*/\1/p' | head -1)
 [ -n "$BEST" ] || BEST=30
 B=$((0x$BEST)); S=$((B-8)); [ $S -lt 0 ] && S=0; E=$((B+8)); [ $E -gt 255 ] && E=255
-AFOUT2=$("$TOOLS/afavg" -s $(printf 0x%02x $S) -e $(printf 0x%02x $E) -i 0x02 -n ${AF_N2:-8} -o "$OUTDIR/af-fine.raw" 2>&1)
+AFOUT2=$("$TOOLS/afavg" -s "$(printf 0x%02x "$S")" -e "$(printf 0x%02x "$E")" -i 0x02 -n ${AF_N2:-8} -o "$OUTDIR/af-fine.raw" 2>&1)
 echo "$AFOUT2" >>"$LOG"
 FOCUS=$(echo "$AFOUT2" | sed -n 's/.*mejor=0x\([0-9a-fA-F]*\).*/\1/p' | head -1)
 [ -n "$FOCUS" ] || FOCUS=$BEST
