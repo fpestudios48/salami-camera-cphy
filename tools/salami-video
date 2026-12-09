@@ -1,27 +1,281 @@
 #!/bin/sh
-# salami-video: graba unos frames RAW10 y los empaqueta en AVI MJPEG.
-# Uso: salami-video [frames] [fps]
-# shellcheck source=/dev/null
-[ -r /usr/local/bin/salami-env.sh ] && . /usr/local/bin/salami-env.sh; export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/0}"
+# salami-video: graba N frames RAW10 de /dev/video6 y los empaqueta en un AVI
+# MJPEG. Si la imagen tiene el microfono habilitado (marcador de capacidad),
+# captura PCM S16_LE y lo muxa con el video.
+#
+# Uso: salami-video [frames] [fps] [run-id]
+#      salami-video info        capacidades y limites (lo lee la UI)
+#      salami-video estado      imprime el fichero de estado
+#      salami-video cancelar    pide cancelar la grabacion en curso
+#
+# Limites: 1..30 frames (defecto 10) y 1..30 fps (defecto 10). Antes de capturar
+# comprueba el hueco libre: /tmp es un tmpfs de 512 MB y llenarlo cuelga el panel.
+# Los RAW intermedios van a $HOME/.cache/salami-video (disco), no a /tmp.
+#
+# La UI lee el estado en /run/salami-video.estado (lineas clave=valor) y pide
+# la cancelacion creando /run/salami-video.cancelar. El audio solo se intenta si
+# existe /usr/local/share/salami/video-audio (se crea cuando la ruta de micro se
+# ha validado en esa imagen; hoy NO existe: el video sale sin audio).
+#
+# Codigos: 0 ok, 2 argumentos/preparacion, 3 frames, 4 jpeg, 5 avi/lock,
+#          6 hueco, 7 timeout, 130 cancelado.
+set -u
+if [ -r /usr/local/bin/salami-env.sh ]; then . /usr/local/bin/salami-env.sh; fi
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/0}"
+
+MAX_FRAMES=30
+DEF_FRAMES=10
+DEF_FPS=10
+MAX_FPS=30
+FS_RAW=15728640          # RAW10 4096x3072 (15 MiB)
+KB_JPEG=2048             # estimacion conservadora por frame JPEG/AVI
+KB_RESERVA=65536         # 64 MB que se dejan libres en el directorio de trabajo
 LOG=/tmp/salami-video.log
 OUTDIR=${SALAMI_VIDEOS_DIR:-$HOME/Videos}
-N=${1:-3}; FPS=${2:-10}
-mkdir -p "$OUTDIR"; exec 2>>"$LOG"
-echo "== $(date -Is) video $N frames" >>"$LOG"
-if ! /usr/local/bin/salami-camara-prep; then echo "fallo preparacion" >>"$LOG"; echo "fallo preparacion"; exit 2; fi
-rm -f /tmp/video.raw
-timeout 120 v4l2-ctl -d /dev/video6 --stream-mmap --stream-count="$N" --stream-to=/tmp/video.raw >>"$LOG" 2>&1
-[ -s /tmp/video.raw ] || { echo "frame vacio" >>"$LOG"; echo "frame vacio"; exit 3; }
-FS=15728640
-COUNT=$(( $(stat -c %s /tmp/video.raw) / FS ))
-[ "$COUNT" -gt 0 ] || { echo "sin frames completos" >>"$LOG"; echo "sin frames"; exit 3; }
-rm -f /tmp/vframe-*.raw /tmp/vframe-*.jpg
+WORK=${SALAMI_VIDEO_TMP:-$HOME/.cache/salami-video}
+ESTADO=${SALAMI_VIDEO_ESTADO:-/run/salami-video.estado}
+CANCEL=${SALAMI_VIDEO_CANCEL:-/run/salami-video.cancelar}
+LOCK=${SALAMI_VIDEO_LOCK:-/run/salami-video.lock}
+TOOLS=${SALAMI_TOOLS_DIR:-/usr/local/bin}
+DEV=${SALAMI_VIDEO_DEV:-/dev/video6}
+MARK_AUDIO=${SALAMI_VIDEO_AUDIO_MARK:-/usr/local/share/salami/video-audio}
+OFFSET_FILE=${SALAMI_VIDEO_AUDIO_OFFSET_FILE:-/usr/local/share/salami/video-audio-offset}
+# /run es del root; si un usuario sin permisos ejecuta el script, usa /tmp.
+if [ ! -w /run ]; then
+    [ -n "${SALAMI_VIDEO_ESTADO:-}" ] || ESTADO=/tmp/salami-video.estado
+    [ -n "${SALAMI_VIDEO_CANCEL:-}" ] || CANCEL=/tmp/salami-video.cancelar
+    [ -n "${SALAMI_VIDEO_LOCK:-}" ] || LOCK=/tmp/salami-video.lock
+fi
+
+RUN_ID=${3:-manual}
+TERMINADO=0
+VPID=""
+APID=""
+LOCK_DIR=""
+
+limpiar() {
+    [ -n "$VPID" ] && kill -9 "$VPID" 2>/dev/null
+    [ -n "$APID" ] && kill -9 "$APID" 2>/dev/null
+    rm -f "$WORK/video.raw" "$WORK"/vframe-*.raw "$WORK"/vframe-*.jpg \
+          "$WORK/audio.pcm" "$ESTADO.tmp"
+    [ -n "$LOCK_DIR" ] && rmdir "$LOCK_DIR" 2>/dev/null
+    return 0
+}
+
+# estado FASE PROGRESO DETALLE [FICHERO] [AUDIO] [FRAMES]
+estado() {
+    _f=$1; _p=$2; _d=$3; _r=${4:-}; _a=${5:-0}; _n=${6:-0}
+    printf 'run=%s\nfase=%s\nprogreso=%s\ndetalle=%s\nfichero=%s\naudio=%s\nframes=%s\n' \
+        "$RUN_ID" "$_f" "$_p" "$_d" "$_r" "$_a" "$_n" > "$ESTADO.tmp" 2>/dev/null &&
+        mv "$ESTADO.tmp" "$ESTADO" 2>/dev/null
+    return 0
+}
+
+fallo() { estado error "$1" "$2"; TERMINADO=1; exit "$1"; }
+
+libre_kb() { df -Pk "$1" 2>/dev/null | awk 'NR==2{print $4}'; }
+
+cancelado_si() {
+    if [ -e "$CANCEL" ]; then
+        estado cancelado 0 "cancelado" "" 0 0
+        TERMINADO=1
+        rm -f "$CANCEL"
+        exit 130
+    fi
+}
+
+capacidad_audio() {
+    [ -e "$MARK_AUDIO" ] || return 1
+    [ "${SALAMI_VIDEO_AUDIO:-1}" = "0" ] && return 1
+    command -v rec2 >/dev/null 2>&1 && return 0
+    command -v arecord >/dev/null 2>&1 && return 0
+    return 1
+}
+
+# --- Subcomandos de consulta (sin tocar la camara) --------------------------
+case "${1:-}" in
+    info)
+        if capacidad_audio; then A=1; else A=0; fi
+        echo "frames=$DEF_FRAMES fps=$DEF_FPS max=$MAX_FRAMES maxfps=$MAX_FPS audio=$A out=$OUTDIR"
+        exit 0
+        ;;
+    estado)
+        [ -r "$ESTADO" ] && cat "$ESTADO" || echo "sin estado"
+        exit 0
+        ;;
+    cancelar)
+        touch "$CANCEL" 2>/dev/null || exit 1
+        echo "cancelacion solicitada"
+        exit 0
+        ;;
+esac
+
+N=${1:-$DEF_FRAMES}
+FPS=${2:-$DEF_FPS}
+case "$N" in ''|*[!0-9]*) echo "frames no valido: $N" >&2; exit 2;; esac
+case "$FPS" in ''|*[!0-9]*) echo "fps no valido: $FPS" >&2; exit 2;; esac
+[ "$N" -ge 1 ] && [ "$N" -le "$MAX_FRAMES" ] || { echo "frames fuera de rango 1..$MAX_FRAMES: $N" >&2; estado error 2 "frames fuera de rango 1..$MAX_FRAMES"; TERMINADO=1; exit 2; }
+[ "$FPS" -ge 1 ] && [ "$FPS" -le "$MAX_FPS" ] || { echo "fps fuera de rango 1..$MAX_FPS: $FPS" >&2; estado error 2 "fps fuera de rango 1..$MAX_FPS"; TERMINADO=1; exit 2; }
+
+mkdir -p "$OUTDIR" "$WORK" 2>/dev/null || { estado error 6 "no puedo crear $WORK o $OUTDIR"; TERMINADO=1; exit 6; }
+rm -f "$CANCEL"
+exec 2>>"$LOG"
+trap 'limpiar; [ "$TERMINADO" = 1 ] || estado error 1 "interrumpido"' EXIT
+trap 'exit 143' INT TERM HUP
+echo "== $(date -Is) video n=$N fps=$FPS run=$RUN_ID work=$WORK" >>"$LOG"
+estado preparando 1 "preparando camara" "" 0 0
+cancelado_si
+
+# Una sola grabacion a la vez (la camara no admite dos streams).
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"$LOCK"
+    flock -n 9 || fallo 5 "otra grabacion de video en curso"
+else
+    LOCK_DIR="$LOCK.d"
+    mkdir "$LOCK_DIR" 2>/dev/null || fallo 5 "otra grabacion de video en curso"
+fi
+
+# Hueco: RAW de N frames + JPEG + AVI + reserva, mirado en el workdir y en /tmp.
+NECESARIO_KB=$(( N * (FS_RAW / 1024 + 2 * KB_JPEG) + KB_RESERVA ))
+LIBRE_WORK=$(libre_kb "$WORK")
+case "$LIBRE_WORK" in ''|*[!0-9]*) LIBRE_WORK=0;; esac
+if [ "$LIBRE_WORK" -lt "$NECESARIO_KB" ]; then
+    echo "hueco insuficiente en $WORK: libre=${LIBRE_WORK}KB necesario=${NECESARIO_KB}KB" >>"$LOG"
+    fallo 6 "sin hueco en $WORK: libre ${LIBRE_WORK} KB, necesario ${NECESARIO_KB} KB"
+fi
+LIBRE_TMP=$(libre_kb /tmp)
+case "$LIBRE_TMP" in ''|*[!0-9]*) LIBRE_TMP=0;; esac
+if [ "$LIBRE_TMP" -lt 32768 ]; then
+    echo "aviso: /tmp con ${LIBRE_TMP}KB; limpio con salami-limpieza" >>"$LOG"
+    [ -x "$TOOLS/salami-limpieza" ] && "$TOOLS/salami-limpieza" >>"$LOG" 2>&1
+    LIBRE_TMP=$(libre_kb /tmp)
+    case "$LIBRE_TMP" in ''|*[!0-9]*) LIBRE_TMP=0;; esac
+    if [ "$LIBRE_TMP" -lt 16384 ]; then
+        fallo 6 "poco hueco en /tmp: ${LIBRE_TMP} KB (el tmpfs lleno cuelga el panel)"
+    fi
+fi
+LIBRE_OUT=$(libre_kb "$OUTDIR")
+case "$LIBRE_OUT" in ''|*[!0-9]*) LIBRE_OUT=0;; esac
+NECESARIO_OUT=$(( N * KB_JPEG + 8192 ))
+if [ "$LIBRE_OUT" -lt "$NECESARIO_OUT" ]; then
+    fallo 6 "poco hueco en $OUTDIR: libre ${LIBRE_OUT} KB, necesario ${NECESARIO_OUT} KB"
+fi
+echo "hueco: work=${LIBRE_WORK}KB tmp=${LIBRE_TMP}KB out=${LIBRE_OUT}KB necesario=${NECESARIO_KB}KB" >>"$LOG"
+
+estado preparando 3 "preparando camara" "" 0 0
+if ! "$TOOLS/salami-camara-prep" >>"$LOG" 2>&1; then
+    fallo 2 "fallo la preparacion de la camara"
+fi
+cancelado_si
+
+# Audio en paralelo con el video (solo si la imagen lo tiene validado).
+AUDIO_CAP=0
+AUDIO_OFFSET=0
+if capacidad_audio; then
+    if [ -x "$TOOLS/salami-mic-prep" ]; then
+        if "$TOOLS/salami-mic-prep" >>"$LOG" 2>&1; then
+            AUDIO_CAP=1
+        else
+            echo "aviso: salami-mic-prep fallo; video sin audio" >>"$LOG"
+        fi
+    else
+        echo "aviso: falta salami-mic-prep; video sin audio" >>"$LOG"
+    fi
+fi
+if [ "$AUDIO_CAP" = 1 ]; then
+    # Desfase medido en el movil (prueba del palmeo), ms; 0 si no hay fichero.
+    if [ -n "${SALAMI_VIDEO_AUDIO_OFFSET:-}" ]; then
+        AUDIO_OFFSET=$SALAMI_VIDEO_AUDIO_OFFSET
+    elif [ -r "$OFFSET_FILE" ]; then
+        AUDIO_OFFSET=$(sed -n '1{s/[^0-9-]//g;p;}' "$OFFSET_FILE")
+    fi
+    case "$AUDIO_OFFSET" in ''|*[!0-9-]*) AUDIO_OFFSET=0;; esac
+    DUR_AUDIO=$(( (N + FPS - 1) / FPS + 1 ))
+    if command -v rec2 >/dev/null 2>&1; then
+        rec2 hw:0,2 "$DUR_AUDIO" "$WORK/audio.pcm" 2 >>"$LOG" 2>&1 &
+    else
+        arecord -q -D hw:0,2 -t raw -f S16_LE -r 48000 -c 2 -d "$DUR_AUDIO" \
+            "$WORK/audio.pcm" >>"$LOG" 2>&1 &
+    fi
+    APID=$!
+    sleep 1
+    echo "audio: grabando ${DUR_AUDIO}s (pid $APID)" >>"$LOG"
+fi
+
+# Captura con watchdog: el cancelar de la UI vale tambien a mitad del stream.
+LIMITE=$(( N / FPS * 3 + 40 ))
+estado capturando 5 "capturando $N frames"
+v4l2-ctl -d "$DEV" --stream-mmap --stream-count="$N" --stream-to="$WORK/video.raw" >>"$LOG" 2>&1 &
+VPID=$!
+T0=$(date +%s)
+while kill -0 "$VPID" 2>/dev/null; do
+    if [ -e "$CANCEL" ]; then
+        kill "$VPID" 2>/dev/null
+        sleep 1
+        kill -9 "$VPID" 2>/dev/null
+        break
+    fi
+    T=$(( $(date +%s) - T0 ))
+    if [ "$T" -gt "$LIMITE" ]; then
+        kill -9 "$VPID" 2>/dev/null
+        VPID=""
+        fallo 7 "timeout de captura (${T}s)"
+    fi
+    P=$(( 5 + T * 40 / (N / FPS + 1) ))
+    [ "$P" -gt 45 ] && P=45
+    estado capturando "$P" "capturando $N frames (${T}s)"
+    sleep 1
+done
+wait "$VPID" 2>/dev/null
+RC_V4L=$?
+VPID=""
+cancelado_si
+if [ -n "$APID" ]; then
+    wait "$APID" 2>/dev/null
+    APID=""
+fi
+[ "$RC_V4L" = 0 ] || echo "aviso: v4l2-ctl rc=$RC_V4L" >>"$LOG"
+
+[ -s "$WORK/video.raw" ] || fallo 3 "frame vacio (v4l2 rc=$RC_V4L)"
+TAM=$(stat -c %s "$WORK/video.raw")
+COUNT=$(( TAM / FS_RAW ))
+[ "$COUNT" -gt 0 ] || fallo 3 "sin frames completos (${TAM} B, v4l2 rc=$RC_V4L)"
+[ "$COUNT" -lt "$N" ] && echo "aviso: $COUNT de $N frames" >>"$LOG"
+echo "captura: $COUNT frames, $TAM B, v4l2 rc=$RC_V4L" >>"$LOG"
+
+# RAW10 -> JPEG (2048x1536) de uno en uno; progreso real para la UI.
 i=0
 while [ "$i" -lt "$COUNT" ]; do
-    dd if=/tmp/video.raw of=/tmp/vframe-$i.raw bs=$FS skip=$i count=1 2>/dev/null
-    /usr/local/bin/raw10jpg /tmp/vframe-$i.raw /tmp/vframe-$i.jpg 4096 3072 80 >>"$LOG" 2>&1 || { echo "fallo jpg $i" >>"$LOG"; exit 4; }
-    i=$((i+1))
+    cancelado_si
+    dd if="$WORK/video.raw" of="$WORK/vframe-$i.raw" bs=$FS_RAW skip=$i count=1 2>/dev/null
+    "$TOOLS/raw10jpg" "$WORK/vframe-$i.raw" "$WORK/vframe-$i.jpg" 4096 3072 80 >>"$LOG" 2>&1 ||
+        fallo 4 "fallo al convertir el frame $i"
+    rm -f "$WORK/vframe-$i.raw"
+    i=$((i + 1))
+    estado convirtiendo $(( 50 + i * 35 / COUNT )) "convirtiendo $i de $COUNT"
 done
+
+# Mux: video solo, o video + PCM si el audio salio con datos.
 OUT="$OUTDIR/video-$(date +%Y%m%d-%H%M%S).avi"
-python3 /usr/local/bin/mkavi.py "$OUT" "$FPS" /tmp/vframe-*.jpg >>"$LOG" 2>&1 || { echo "fallo avi" >>"$LOG"; exit 5; }
-echo "ok $OUT" >>"$LOG"; echo "ok $OUT"
+estado empaquetando 90 "empaquetando AVI"
+AUDIO_OK=0
+AUDIO_TXT=" sin audio"
+if [ "$AUDIO_CAP" = 1 ] && [ -s "$WORK/audio.pcm" ]; then
+    python3 "$TOOLS/mkavi.py" "$OUT" "$FPS" "$WORK"/vframe-*.jpg \
+        --audio "$WORK/audio.pcm" --rate 48000 --channels 2 \
+        --audio-offset "$AUDIO_OFFSET" >>"$LOG" 2>&1 ||
+        fallo 5 "fallo al empaquetar el AVI"
+    AUDIO_OK=1
+    AUDIO_TXT=" con audio"
+else
+    [ -e "$MARK_AUDIO" ] && echo "aviso: micro habilitado pero sin PCM; AVI sin audio" >>"$LOG"
+    python3 "$TOOLS/mkavi.py" "$OUT" "$FPS" "$WORK"/vframe-*.jpg >>"$LOG" 2>&1 ||
+        fallo 5 "fallo al empaquetar el AVI"
+fi
+[ -s "$OUT" ] || fallo 5 "el AVI no se creo"
+DUR_TXT=$(awk -v n="$COUNT" -v f="$FPS" 'BEGIN{printf "%.1f", n/f}')
+echo "ok $OUT ($COUNT frames, ${DUR_TXT}s,${AUDIO_TXT})" >>"$LOG"
+estado listo 100 "$OUT${AUDIO_TXT}" "$OUT" "$AUDIO_OK" "$COUNT"
+TERMINADO=1
+limpiar
+echo "ok $OUT"
