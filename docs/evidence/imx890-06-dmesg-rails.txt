@@ -1,0 +1,34 @@
+IMX890 rails, chip-ID detect and dummy-regulator count  (#259, boot 5d48763e)
+=============================================================================
+
+Evidence level: measured. (a) and (b) are from the stream session of
+2026-12-08 18:53-19:07 CET; (c) is a read-only dmesg of the same boot at
+22:26 UTC.
+
+(a) probe and first stream: the six supplies the driver requests are enabled,
+    and the chip ID is read at address 0x10:
+
+[   67.507881] imx890 0-0010: rail 0 cam_vana enable=0
+[   67.510461] imx890 0-0010: rail 1 cam_v_custom1 enable=0
+[   67.512298] imx890 0-0010: rail 2 cam_vdig enable=0
+[   67.514633] imx890 0-0010: rail 3 cam_vio enable=0
+[   67.516532] imx890 0-0010: rail 4 cam_vaf enable=0
+[   67.518398] imx890 0-0010: rail 5 cam_v_custom2 enable=0
+[   67.533133] imx890 0-0010: detect directo: ret=2 val=0x0890
+[   67.533144] imx890 0-0010: probe: step4 detect ok (stop=99)
+
+enable=0 is the return value of regulator_enable(), i.e. success. Two of
+these six supplies (cam_v_custom1, cam_v_custom2) were the ones still missing
+in the intermediate image; see docs/imx890-power-rails.md.
+
+(b) dummy-regulator lines in the whole log (dmesg | grep -ci 'using dummy' = 5):
+
+[    0.300346] qcom-pcie 1c00000.pcie: supply vdda not found, using dummy regulator
+[    0.300376] qcom-pcie 1c00000.pcie: supply vddpe-3v3 not found, using dummy regulator
+[    2.180865] adreno 3d00000.gpu: supply vdd not found, using dummy regulator
+[    2.180895] adreno 3d00000.gpu: supply vddcx not found, using dummy regulator
+[    6.192543] va_macro 6d44000.codec: supply vdd-micb not found, using dummy regulator
+
+None of the five belongs to the IMX890.
+
+(c) I2C client: /sys/bus/i2c/devices/0-0010/name = imx890.

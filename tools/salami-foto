@@ -1,0 +1,184 @@
+#!/bin/sh
+# salami-foto: captura una foto del sensor principal (IMX890 por C-PHY) y genera un BMP.
+# Log persistente: /home/log si existe (asi sobrevive a reinicios y se puede
+# revisar por SSH); /tmp como respaldo si /home no esta montado.
+if mkdir -p /home/log 2>/dev/null && [ -w /home/log ]; then
+    LOG=/home/log/salami-foto.log
+else
+    LOG=/run/salami-foto.log
+fi
+OUT=/home/Pictures/ultima.bmp
+DEV=$(/usr/local/bin/salami-cam-dev 2>/dev/null || echo /dev/video6)
+# Rotacion de la foto (grados), igual que salami-snapshot: manda el transform
+# efectivo de la pantalla (salami-rotacion-foto), que es lo que aplica la vista
+# previa. Orden: SALAMI_ROT_FOTO > /etc/salami-rotacion-foto > pantalla > -90.
+ROTF=${SALAMI_ROT_FOTO:-$(cat /etc/salami-rotacion-foto 2>/dev/null)}
+case "$ROTF" in
+    0|90|-90|180) ;;
+    *) ROTF=$(/usr/local/bin/salami-rotacion-foto 2>/dev/null)
+       case "$ROTF" in 0|90|-90|180) ;; *) ROTF=-90 ;; esac ;;
+esac
+mkdir -p /home/Pictures
+# Temporal privado por ejecucion (0700 en /run, root) y limpieza garantizada (M-02/B-09).
+WORK=$(mktemp -d /run/salami-foto.XXXXXX 2>/dev/null) || WORK=$(mktemp -d "${TMPDIR:-/tmp}/salami-foto.XXXXXX") || { echo "sin temporal"; exit 2; }
+VBL_OK=0
+limpiar_foto() {
+    rm -rf "$WORK"
+    [ "$VBL_OK" = 1 ] && v4l2-ctl -d /dev/v4l-subdev30 -c vertical_blanking=380 >/dev/null 2>&1
+}
+trap limpiar_foto EXIT INT TERM
+exec 2>>"$LOG"
+echo "== $(date -Is) captura" >>"$LOG"
+for p in $(pidof raw10preview); do kill -9 "$p" 2>/dev/null; done
+killall -9 salami-cam-raw 2>/dev/null
+sleep 1
+/usr/local/bin/salami-ctl camera.stop >/dev/null 2>&1
+sleep 1
+if ! /usr/local/bin/salami-camara-prep; then echo "fallo preparacion" >>"$LOG"; echo "fallo preparacion"; exit 2; fi
+sleep 1
+# Exposiciones largas: subir el blanking vertical permite pasar de la exposure
+# maxima de 3430 a 18050 y la senal del RAW sube ~37% (p99.9 67 -> 92/1023).
+# Probado el 2026-12-07: con mas exposicion el ruido del BMP final SUBE
+# (std 1.41 -> 3.57 en una escena lisa), asi que queda desactivado por defecto.
+# SALAMI_VBLANK=15000 lo activa para experimentar; se restaura al salir.
+VBL=${SALAMI_VBLANK:-380}
+if v4l2-ctl -d /dev/v4l-subdev30 -c "vertical_blanking=$VBL" >>"$LOG" 2>&1; then
+    echo "vblank=$VBL" >>"$LOG"
+    VBL_OK=1
+fi
+# Autoenfoque por contraste (2026-12-07): afavg barre el VCM y devuelve la
+# posicion con mas nitidez. El frame lo toma siempre la captura normal y el
+# foco se aplica en ese mismo stream (el actuador solo responde encendido).
+# Sin contraste en la escena no se fija nada. SALAMI_AF=0 lo desactiva.
+CAPTURA_OK=0
+POS=""
+if [ "${SALAMI_AF:-1}" = 1 ] && [ -x /usr/local/bin/afavg ]; then
+    AFINTENTO=0
+    while [ "$AFINTENTO" -lt 2 ] && [ -z "$POS" ]; do
+        AFINTENTO=$((AFINTENTO + 1))
+        [ "$AFINTENTO" -gt 1 ] && { sleep 2; /usr/local/bin/salami-camara-prep >>"$LOG" 2>&1; sleep 1; }
+        rm -f "$WORK/af-mejor.raw"
+        AFOUT=$(timeout ${SALAMI_AF_TIMEOUT:-120} /usr/local/bin/afavg -s ${SALAMI_AF_INI:-0x08} -e ${SALAMI_AF_FIN:-0x58} -i ${SALAMI_AF_PASO:-0x08} -n ${SALAMI_AF_N:-3} -o "$WORK/af-mejor.raw" 2>&1)
+        echo "== af (intento $AFINTENTO): $AFOUT" >>"$LOG"
+        POS=$(printf "%s" "$AFOUT" | sed -n "s/.*mejor=0x\([0-9a-fA-F]*\).*/0x\1/p" | head -1)
+        case "$AFOUT" in *sin_contraste*) POS="" ;; esac
+    done
+    rm -f "$WORK/af-mejor.raw"
+    for p in $(pidof raw10preview); do kill -9 "$p" 2>/dev/null; done
+    killall -9 salami-cam-raw 2>/dev/null
+    sleep 1
+    /usr/local/bin/salami-camara-prep >>"$LOG" 2>&1
+    sleep 1
+    if [ -n "$POS" ]; then echo "af: posicion elegida $POS" >>"$LOG"; else echo "af: sin posicion util" >>"$LOG"; fi
+fi
+# Si se acaba de parar la vista previa, el driver tarda un momento en soltar
+# el nodo de camara y la captura falla con VIDIOC_REQBUFS -EBUSY. Esperar a que no
+# quede ningun proceso con el dispositivo abierto (fallo observado 2026-12-09).
+espera_video_libre() {
+    _i=0
+    while [ "$_i" -lt 20 ]; do
+        _busy=0
+        for _p in /proc/[0-9]*; do
+            for _f in "$_p"/fd/*; do
+                [ "$(readlink "$_f" 2>/dev/null)" = "$DEV" ] && { _busy=1; break; }
+            done
+            [ "$_busy" = 1 ] && break
+        done
+        [ "$_busy" = 0 ] && return 0
+        _i=$((_i + 1)); sleep 0.5
+    done
+    echo "aviso: $DEV sigue ocupado por otro proceso" >>"$LOG"
+    return 1
+}
+espera_video_libre
+sleep 1
+for INTENTO in 1 2 3; do
+    pkill -x raw10preview 2>/dev/null
+    killall salami-cam-raw 2>/dev/null
+    sleep 1
+    rm -f "$WORK/live-foto.raw" "$WORK/foto.raw"
+    ( v4l2-ctl -d "$DEV" --stream-mmap --stream-count=8 --stream-to="$WORK/live-foto.raw" >>"$LOG" 2>&1 ) &
+    CAP_PID=$!
+    sleep 0.25
+    for sd in /dev/v4l-subdev*; do
+        MAXG=$(v4l2-ctl -d "$sd" --list-ctrls 2>/dev/null | awk '/analogue_gain/{for(i=1;i<=NF;i++) if($i ~ /^max=/){sub("max=","",$i); print $i; exit}}')
+        if [ -n "$MAXG" ] && [ "$MAXG" -gt 100 ]; then
+            v4l2-ctl -d "$sd" -c exposure=${SALAMI_EXPOSURE:-1600},analogue_gain=${SALAMI_GAIN:-256} >>"$LOG" 2>&1
+        fi
+    done
+    # Foco ya elegido: liberar standby y fijar posicion con el stream vivo.
+    if [ -n "$POS" ]; then
+        i2ctransfer -y -f 0 w2@0x0c 0x02 0x00 2>/dev/null
+        /usr/local/bin/salami-foco "$POS" >>"$LOG" 2>&1
+    fi
+    wait $CAP_PID
+    if [ -s "$WORK/live-foto.raw" ] && [ "$(wc -c < "$WORK/live-foto.raw")" -ge 15728640 ]; then
+        CAPTURA_OK=1
+        break
+    fi
+    echo "captura ocupada, reintento $INTENTO" >>"$LOG"
+done
+if [ "$CAPTURA_OK" != 1 ]; then
+    echo "fallo la captura" >>"$LOG"; echo "fallo captura"; exit 3
+fi
+if [ "${SALAMI_AVG:-0}" -gt 1 ] && [ -x /usr/local/bin/raw10avg ]; then
+    /usr/local/bin/raw10avg "$WORK/live-foto.raw" "${SALAMI_AVG}" "$WORK/foto.raw" >>"$LOG" 2>&1 || tail -c 15728640 "$WORK/live-foto.raw" > "$WORK/foto.raw"
+else
+    tail -c 15728640 "$WORK/live-foto.raw" > "$WORK/foto.raw"
+fi
+rm -f "$WORK/live-foto.raw"
+if [ ! -s "$WORK/foto.raw" ]; then echo "frame vacio" >>"$LOG"; echo "frame vacio"; exit 3; fi
+# Guardar RAW y DNG permite recalibrar/editar sin repetir la foto.
+# Por defecto se guardan (ultimos 8); SALAMI_KEEP_RAW=0 / SALAMI_KEEP_DNG=0 lo desactivan.
+STAMP=$(date +%Y%m%d-%H%M%S)
+mkdir -p /home/cam/raw
+if [ "${SALAMI_KEEP_RAW:-1}" != 0 ]; then
+    cp -f "$WORK/foto.raw" "/home/cam/raw/foto-$STAMP.raw" 2>/dev/null || true
+    ls -1t /home/cam/raw/foto-*.raw 2>/dev/null | tail -n +9 | xargs -r rm -f
+fi
+if [ "${SALAMI_KEEP_DNG:-1}" != 0 ] && [ -x /usr/local/bin/raw10dng ]; then
+    /usr/local/bin/raw10dng "$WORK/foto.raw" "/home/cam/raw/foto-$STAMP.dng" 4096 3072 64 >>"$LOG" 2>&1 || true
+    ls -1t /home/cam/raw/foto-*.dng 2>/dev/null | tail -n +9 | xargs -r rm -f
+fi
+
+# 2026-12-07: JPEG rotado como archivo de la foto (Qt lo decodifica directo y
+# pesa ~1,5 MB frente a 37 MB); SALAMI_KEEP_BMP=1 guarda ademas el BMP del
+# pipeline calibrado (raw10pipe: balance, autoexposicion, denoise y curva del
+# modulo; el CCM y la LSC de datos-camara no valen para este binning).
+RAW="$WORK/foto.raw"
+JPG=/home/Pictures/ultima.jpg
+JPG_OK=0
+if [ -x /usr/local/bin/raw10jpg ]; then
+    if /usr/local/bin/raw10jpg "$RAW" "$JPG" 4096 3072 ${SALAMI_JPEG_Q:-92} "$ROTF" >>"$LOG" 2>&1; then
+        JPG_OK=1
+        cp -f "$JPG" "/home/Pictures/foto-$STAMP.jpg" 2>/dev/null || true
+    else
+        echo "raw10jpg fallo, se guarda solo el BMP" >>"$LOG"
+    fi
+fi
+if [ "${SALAMI_KEEP_BMP:-0}" = 1 ] || [ "$JPG_OK" != 1 ]; then
+    if [ "${SALAMI_PHOTO_PIPE:-1}" = 1 ] && [ -x /usr/local/bin/raw10pipe ]; then
+        TONEARG=""
+        if [ -s /usr/local/share/salami/tone-turbo.txt ]; then
+            TONEARG="--tone /usr/local/share/salami/tone-turbo.txt"
+        fi
+        CCM=""; [ -s /usr/local/share/salami/ccm-dia.txt ] && CCM="-m $(cat /usr/local/share/salami/ccm-dia.txt)"
+LSC=""; [ -s /usr/local/share/salami/lsc-grid.txt ] && LSC="-L /usr/local/share/salami/lsc-grid.txt"
+        if ! /usr/local/bin/raw10color "$RAW" "$OUT.orig" 4096 3072 2 $CCM $LSC -d -C -S 0.35 >>"$LOG" 2>&1; then
+            echo "fallo raw10color principal, uso otro" >>"$LOG"
+            /usr/local/bin/raw10bmp "$RAW" "$OUT.orig" 4096 3072 2 >>"$LOG" 2>&1 || { echo "fallo conversion" >>"$LOG"; exit 4; }
+        fi
+    else
+        /usr/local/bin/raw10bmp "$RAW" "$OUT.orig" 4096 3072 2 >>"$LOG" 2>&1 || { echo "fallo conversion" >>"$LOG"; exit 4; }
+    fi
+    if [ "$ROTF" = 0 ]; then
+        mv -f "$OUT.orig" "$OUT"
+    elif python3 /usr/local/bin/rotate24 "$OUT.orig" "$OUT" "$ROTF" >>"$LOG" 2>&1; then
+        rm -f "$OUT.orig"
+    else
+        mv -f "$OUT.orig" "$OUT"
+    fi
+    [ -x /usr/local/bin/bmp-sanear ] && /usr/local/bin/bmp-sanear "$OUT" "$OUT.san" >>"$LOG" 2>&1 && mv -f "$OUT.san" "$OUT"
+    cp -f "$OUT" "/home/Pictures/foto-$STAMP.bmp" 2>/dev/null || true
+fi
+echo "ok $OUT" >>"$LOG"; echo "ok"

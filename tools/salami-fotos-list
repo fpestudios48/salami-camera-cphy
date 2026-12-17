@@ -1,0 +1,94 @@
+#!/bin/sh
+# salami-fotos-list: carpetas, fotos y videos para la galeria (sin tope de 24).
+# Uso: salami-fotos-list [directorio]
+# Escribe /run/salami/fotos    tipo|ruta|nombre   (tipo D=carpeta, F=foto, V=video)
+#         /run/salami/fotos-dir  directorio actual
+#         /run/salami/fotos-estado  dir|padre|total_fotos
+# Los BMP de la camara no los decodifica Qt: se cachean como JPEG en .thumbs.
+RUN_DIR=${SALAMI_RUN_DIR:-/run/salami}
+DIR=$1
+[ -n "$DIR" ] || DIR=$(cat "$RUN_DIR/fotos-dir" 2>/dev/null)
+[ -n "$DIR" ] && [ -d "$DIR" ] || DIR=/home/Pictures
+DIR=$(cd "$DIR" 2>/dev/null && pwd) || DIR=/home/Pictures
+# La UI solo navega por /home y /run/media; una ruta fuera de ahi se rechaza.
+case "$DIR" in /home|/home/*|/run/media|/run/media/*) ;; *) DIR=/home/Pictures ;; esac
+OUT="$RUN_DIR/fotos"
+LOCK="$OUT.lock"
+TMP="$OUT.$$.tmp"
+trap 'rm -f "$TMP"' EXIT INT TERM
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"$LOCK" 2>/dev/null || exit 0
+    flock 9 2>/dev/null || exit 0
+fi
+printf '%s\n' "$DIR" > "$RUN_DIR/fotos-dir"
+PADRE=$(dirname "$DIR")
+THUMBS=/home/Pictures/.thumbs
+mkdir -p "$THUMBS" 2>/dev/null
+: > "$TMP"
+
+# ruta de miniatura JPEG para un BMP (genera en segundo plano si falta)
+miniatura() {
+    f=$1
+    base=$(basename "$f")
+    base=$(printf '%s' "$base" | sed 's/\.[^.]*$//')
+    mt=$(stat -c %Y "$f" 2>/dev/null)
+    [ -n "$mt" ] || mt=0
+    if command -v magick >/dev/null 2>&1; then
+        t="$THUMBS/$base-$mt.jpg"
+        if [ ! -f "$t" ]; then
+            # Rutas como argumentos posicionales: un nombre con una comilla simple no
+            # puede romper el sh -c ni colar comandos.
+            setsid sh -c 'magick "$1" -auto-orient -resize 1400x1400 -quality 88 "$2" >/dev/null 2>&1' _ "$f" "$t" </dev/null >/dev/null 2>&1 &
+        fi
+    else
+        # En el movil NO hay ImageMagick: miniatura BMP propia con bmp-thumb (factor 4).
+        # Sin esto la galeria pinta BMP de 9 MB a pelo y va a tirones (2026-12-10).
+        t="$THUMBS/$base-$mt.bmp"
+        if [ ! -f "$t" ] && [ -x /usr/local/bin/bmp-thumb ]; then
+            /usr/local/bin/bmp-thumb "$f" "$t" 4 >/dev/null 2>&1 || rm -f "$t"
+        fi
+    fi
+    if [ -f "$t" ]; then printf '%s' "$t"; else printf '%s' "$f"; fi
+}
+
+if [ "$DIR" = /home/Pictures ]; then
+    IDIOMA=$(cat /home/salami/.config/salami/idioma 2>/dev/null | tr -d '[:space:]')
+    ETIQUETA="camara (raw)"
+    [ "$IDIOMA" = en ] && ETIQUETA="camera (raw)"
+    [ -d /home/cam ] && printf 'D|%s|%s\n' /home/cam "$ETIQUETA" >> "$TMP"
+    [ -d /home/Videos ] && printf 'D|%s|Videos\n' /home/Videos >> "$TMP"
+    [ -d /run/media/usb ] && printf 'D|%s|USB\n' /run/media/usb >> "$TMP"
+fi
+[ "$PADRE" != "$DIR" ] && printf 'D|%s|..\n' "$PADRE" >> "$TMP"
+for d in "$DIR"/*/; do
+    [ -d "$d" ] || continue
+    d=${d%/}
+    case "$d" in *'|'*|*'
+'*) continue ;; esac
+    n=0
+    for f in "$d"/*.bmp "$d"/*.png "$d"/*.jpg "$d"/*.jpeg "$d"/*.mp4 "$d"/*.avi "$d"/*.mkv "$d"/*.webm "$d"/*.mov; do
+        [ -f "$f" ] && n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] && printf 'D|%s|%s (%s)\n' "$d" "$(basename "$d")" "$n" >> "$TMP"
+done
+TOTAL=0
+# ls -1t recibe los nombres ya expandidos por el shell (los espacios no se
+# parten); se leen linea a linea con read -r. Los nombres con | o salto de
+# linea se omiten porque romperian el formato tipo|ruta|nombre de la UI.
+ls -1t -- "$DIR"/*.bmp "$DIR"/*.png "$DIR"/*.jpg "$DIR"/*.jpeg \
+           "$DIR"/*.mp4 "$DIR"/*.avi "$DIR"/*.mkv "$DIR"/*.webm "$DIR"/*.mov 2>/dev/null |
+while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    case "$f" in *'|'*|*'
+'*) continue ;; esac
+    [ -s "$f" ] || continue
+    case "$f" in
+        *.bmp) printf 'F|%s|%s\n' "$(miniatura "$f")" "$(basename "$f")" >> "$TMP" ;;
+        *.mp4|*.avi|*.mkv|*.webm|*.mov) printf 'V|%s|%s\n' "$f" "$(basename "$f")" >> "$TMP" ;;
+        *) printf 'F|%s|%s\n' "$f" "$(basename "$f")" >> "$TMP" ;;
+    esac
+done
+TOTAL=$(grep -c -E '^(F|V)\|' "$TMP" 2>/dev/null)
+[ -n "$TOTAL" ] || TOTAL=0
+printf '%s|%s|%s\n' "$DIR" "$PADRE" "$TOTAL" > "$RUN_DIR/fotos-estado"
+mv -f "$TMP" "$OUT"

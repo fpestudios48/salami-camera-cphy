@@ -1,0 +1,21 @@
+#!/bin/sh
+# salami-foco: fija la posicion del autofocus (VCM en I2C 0x0c del CCI0).
+# Uso: salami-foco [0x00-0xff]   (por defecto 0x2c, medida para ~40 cm).
+# Requiere que la camara este encendida (preview o captura en curso):
+# el actuador se alimenta con cam_vaf mientras el sensor esta encendido.
+[ -r /usr/local/bin/salami-env.sh ] && . /usr/local/bin/salami-env.sh
+POS=${1:-0x2c}
+case "$POS" in
+    0x*|0X*) ;;
+    *) POS=$(printf '0x%02x' "$POS" 2>/dev/null) || { echo "posicion invalida: $1" >&2; exit 2; } ;;
+esac
+# El actuador arranca en standby (0x02=0x20) y solo obedece con el sensor
+# encendido: liberar standby antes de escribir la posicion.
+i2ctransfer -y -f 0 w2@0x0c 0x02 0x00 2>/dev/null
+i2ctransfer -y -f 0 w2@0x0c 0x00 "$POS" 2>/dev/null || {
+    echo "salami-foco: no responde el actuador (camara apagada?)" >&2
+    exit 1
+}
+sleep 0.3
+DAC=$(i2ctransfer -y -f 0 w1@0x0c 0x84 r1 2>/dev/null || echo '?')
+echo "foco: posicion=$POS dac=$DAC"

@@ -1,0 +1,76 @@
+#!/bin/sh
+# salami-awb-calibrar: mide el balance de blancos con una superficie neutra.
+#
+# Uso: salami-awb-calibrar [raw]
+#   - Sin argumento: captura un frame RAW de la camara principal (IMX890).
+#     Antes de lanzarlo, apunta la camara a una pared/folio BLANCO que llene el
+#     encuadre y con luz uniforme.
+#   - Con argumento: usa ese RAW ya capturado.
+#
+# Escribe /home/salami/.config/salami/awb.conf (kr=, kg=, kb=), que leen el preview
+# (raw10preview), el BMP (raw10bmp) y la FOTO JPEG (raw10jpg). Hasta el
+# 2026-12-09 raw10jpg -el que guarda la foto- NO leia el perfil: se calibraba y
+# la foto seguia verde aunque el preview ya saliera bien.
+#
+# La medida se hace con raw10pipe --awb (gris-mundo) SOBRE EL PEDESTAL RESTADO
+# (--black 64, el del IMX890). Sin restar el pedestal las ganancias salen
+# flojas y el blanco sigue verde (medido 2026-12-09: blanco papel G/R 1.34 con
+# pedestal dentro; con pedestal fuera el gris-mundo da las ganancias reales).
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
+WORK=$(mktemp -d /run/salami/awb.XXXXXX 2>/dev/null) || WORK=$(mktemp -d "${TMPDIR:-/tmp}/salami-awb.XXXXXX") || { echo "sin temporal"; exit 2; }
+trap 'rm -rf "$WORK"' EXIT INT TERM
+RAW="${1:-$WORK/salami-awb.raw}"
+CONF=/home/salami/.config/salami/awb.conf
+LOG=/run/salami/awb-calibrar.log
+mkdir -p /home/salami/.config/salami /home/log 2>/dev/null
+if [ -w /home/log ]; then LOG=/home/log/salami-awb-calibrar.log; fi
+echo "== $(date -Is) awb-calibrar (raw=$RAW)" > "$LOG"
+NEGRO=${SALAMI_AWB_NEGRO:-64}
+
+if [ ! -s "$RAW" ]; then
+    /usr/local/bin/salami-cam-preview stop >/dev/null 2>&1
+    pkill -9 raw10preview 2>/dev/null
+    killall -9 salami-cam-raw 2>/dev/null
+    /usr/local/bin/salami-camara-prep >>"$LOG" 2>&1 || { echo "no puedo preparar la camara" | tee -a "$LOG"; exit 2; }
+    sleep 1
+    rm -f "$WORK/awb-live.raw"
+    v4l2-ctl -d "$(/usr/local/bin/salami-cam-dev 2>/dev/null || echo /dev/video6)" --stream-mmap --stream-count=8 --stream-to="$WORK/awb-live.raw" >>"$LOG" 2>&1
+    if [ ! -s "$WORK/awb-live.raw" ]; then echo "sin captura" | tee -a "$LOG"; exit 3; fi
+    tail -c 15728640 "$WORK/awb-live.raw" > "$RAW"
+    rm -f "$WORK/awb-live.raw"
+fi
+
+# Medida en el pipeline de verdad (raw10pipe) con el pedestal restado.
+SALIDA=$(/usr/local/bin/raw10pipe "$RAW" "$WORK/salami-awb.bmp" 4096 3072 --black "$NEGRO" --awb --stats 2>>"$LOG")
+echo "$SALIDA" >>"$LOG"
+KR=$(printf '%s\n' "$SALIDA" | sed -n 's/^awb gray-world: R=\([0-9.]*\).*/\1/p' | tail -1)
+KB=$(printf '%s\n' "$SALIDA" | sed -n 's/^awb gray-world:.* B=\([0-9.]*\).*/\1/p' | tail -1)
+BLANCO=$(printf '%s\n' "$SALIDA" | sed -n 's/^raw .*blanco=\([0-9.]*\).*/\1/p' | tail -1)
+SAT=$(printf '%s\n' "$SALIDA" | sed -n 's/^raw .*saturados=\([0-9.]*\).*/\1/p' | tail -1)
+if [ -z "$KR" ] || [ -z "$KB" ]; then echo "no pude leer las ganancias: $SALIDA"; exit 5; fi
+# Escena oscura: con poco nivel el ruido manda y el perfil sale mal.
+case "$BLANCO" in ''|*[!0-9.]*) BLANCO=0 ;; esac
+if awk "BEGIN{exit !($BLANCO < 60)}"; then
+    echo "escena demasiado oscura (blanco=$BLANCO de 1023): apunta a una pared blanca con luz y repite" >&2
+    [ -x /usr/local/bin/salami-avisar ] && /usr/local/bin/salami-avisar "Color" "Escena oscura: repite con pared blanca" >/dev/null 2>&1
+    exit 6
+fi
+# Escena recortada: el blanco saturado falsea el gris-mundo.
+case "$SAT" in ''|*[!0-9.]*) SAT=0 ;; esac
+if awk "BEGIN{exit !($SAT > 5)}"; then
+    echo "escena sobreexpuesta (saturados=$SAT %): pared blanca mate sin luces directas" >&2
+    [ -x /usr/local/bin/salami-avisar ] && /usr/local/bin/salami-avisar "Color" "Blanco recortado: pared mate sin brillos" >/dev/null 2>&1
+    exit 7
+fi
+# Limites de cordura: una escena no neutra da ganancias absurdas.
+if awk "BEGIN{exit !($KR < 0.5 || $KR > 3.0 || $KB < 0.5 || $KB > 3.0)}"; then
+    echo "ganancias fuera de rango (kr=$KR kb=$KB): la escena no parece blanca" >&2
+    exit 8
+fi
+printf 'kr=%s\nkg=1.0\nkb=%s\n' "$KR" "$KB" > "$CONF"
+echo "awb.conf: $(tr '\n' ' ' < "$CONF")"
+echo "referencia: blanco=$BLANCO kr=$KR kb=$KB negro=$NEGRO"
+printf 'ok kr=%s kb=%s blanco=%s negro=%s\n' "$KR" "$KB" "$BLANCO" "$NEGRO" > /run/salami/awb-estado
+[ -x /usr/local/bin/salami-avisar ] && /usr/local/bin/salami-avisar "Color" "Balance calibrado: kr=$KR kb=$KB" >/dev/null 2>&1
+exit 0

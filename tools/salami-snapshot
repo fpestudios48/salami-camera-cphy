@@ -1,0 +1,276 @@
+#!/bin/sh
+# salami-snapshot: pide un frame completo al preview en curso y lo convierte.
+# Guarda el RAW en /home/cam/raw (ultimos 16) para poder recalibrar color.
+#
+# La exposicion/ganancia de la foto se fija con el STREAM ABIERTO y tras comprobar
+# que la vista previa entrega frames nuevos: con el stream cerrado el driver solo
+# guarda el valor y el arranque escribe la tabla de modo (frame 0 con el valor por
+# defecto, 3404 lineas). Medido el 2026-12-08 en el IMX890.
+LOG=/home/log/salami-snapshot.log; OUT=/home/Pictures/ultima.bmp
+PREVIEW_JPG=/tmp/salami-preview.jpg
+ESTADO=/run/salami/snapshot-estado
+# Rotacion de la foto. Por defecto la decide la PANTALLA, no el acelerometro:
+# /usr/local/bin/salami-rotacion-foto lee el transform EFECTIVO de la salida
+# (swaymsg get_outputs) y devuelve el mismo angulo que aplica la vista previa
+# (Camara.qml), asi la foto sale como se ve. El bucket del acelerometro se
+# descarto el 2026-12-09: con la camara horizontal (pitch ~0) clasificaba la
+# pose vertical como lateral y la foto salia girada 90/180 respecto al visor.
+# SALAMI_ROT_FOTO=angulo fuerza uno fijo; /etc/salami-rotacion-foto con un
+# angulo (0/90/-90/180) tambien lo fuerza; con "auto" o ausente, automatico.
+ROTF=""
+case "${SALAMI_ROT_FOTO:-}" in 0|90|-90|180) ROTF=$SALAMI_ROT_FOTO ;; esac
+if [ -z "$ROTF" ]; then
+    _rf=$(cat /etc/salami-rotacion-foto 2>/dev/null | tr -d '[:space:]')
+    case "$_rf" in 0|90|-90|180) ROTF=$_rf ;; esac
+fi
+if [ -z "$ROTF" ]; then
+    _rf=$(/usr/local/bin/salami-rotacion-foto 2>/dev/null)
+    case "$_rf" in 0|90|-90|180) ROTF=$_rf ;; *) ROTF=-90 ;; esac
+fi
+mkdir -p /home/log
+WORK=$(mktemp -d /run/salami/snapshot.XXXXXX 2>/dev/null) || WORK=$(mktemp -d "${TMPDIR:-/tmp}/salami-snapshot.XXXXXX") || { echo "sin temporal"; exit 2; }
+# Limpieza garantizada (B-09): el directorio de trabajo y los ficheros de
+# peticion del preview no se quedan en /tmp si el script sale por error.
+limpiar_snap() {
+    rm -rf "$WORK"
+    rm -f /tmp/salami-capture.raw /tmp/salami-capture.raw.tmp /tmp/salami-capture.req
+}
+trap limpiar_snap EXIT INT TERM
+exec 2>>"$LOG"; echo "== $(date -Is) snapshot (rot=$ROTF)" >>"$LOG"
+
+# Estado para la UI: running|epoch|... ; ok|epoch|jpg|stamp|ruta|bytes ;
+# error|epoch|motivo. La UI espera este fichero en vez de suponer que guardo.
+publicar() {
+    { printf '%s|%s|%s\n' "$1" "$(date +%s)" "${2:-}" >"$ESTADO.tmp" 2>/dev/null \
+        && mv -f "$ESTADO.tmp" "$ESTADO" 2>/dev/null; } || true
+}
+referencia() { printf '%s' "$1" | cut -d'|' -f3; }
+publicar running inicio
+
+espera_frames() {
+    _n=${1:-2}; _lim=${2:-5}; _i=0; _prev=0; _cambios=0
+    while [ "$_i" -lt $((_lim * 20)) ]; do
+        _i=$((_i + 1))
+        _m=$(stat -c '%y' "$PREVIEW_JPG" 2>/dev/null || echo 0)
+        if [ "$_m" != "$_prev" ] && [ "$_m" != 0 ]; then
+            _prev=$_m; _cambios=$((_cambios + 1))
+            [ "$_cambios" -ge "$_n" ] && return 0
+        fi
+        sleep 0.05
+    done
+    return 1
+}
+
+aplica_controles() {
+    _exp=${SALAMI_PHOTO_EXPOSURE:-${SALAMI_EXPOSURE:-3400}}
+    _gain=${SALAMI_PHOTO_GAIN:-${SALAMI_GAIN:-256}}
+    for sd in /dev/v4l-subdev*; do
+        MAXG=$(v4l2-ctl -d "$sd" --list-ctrls 2>/dev/null | awk '/analogue_gain/{for(i=1;i<=NF;i++) if($i ~ /^max=/){sub("max=","",$i); print $i; exit}}')
+        if [ -n "$MAXG" ] && [ "$MAXG" -gt 100 ]; then
+            v4l2-ctl -d "$sd" -c "exposure=$_exp,analogue_gain=$_gain" >/dev/null 2>&1
+            _rb=$(v4l2-ctl -d "$sd" --get-ctrl exposure,analogue_gain 2>/dev/null | tr '\n' ' ')
+            echo "controles en $sd: pedido exp=$_exp gain=$_gain, leido: $_rb" >>"$LOG"
+            return 0
+        fi
+    done
+    echo "controles: no encontre el subdev del sensor" >>"$LOG"
+    return 1
+}
+
+# Sin preview, salami-foto hace su propia captura y ya fija los controles a mitad de
+# stream; se le pasan los nombres de la foto para no perder el ajuste pedido.
+if [ -z "$(pidof raw10preview)" ]; then
+    publicar running "sin-preview"
+    # Sin preview, la foto la hace el AGC: mide la escena y elige exposicion, VTS y (si hace
+    # falta) digital_gain <=4, y convierte en color con raw10color + la CCM del movil.
+    SALAMI_ROT_FOTO=$ROTF /usr/local/bin/salami-foto-agc -q -o /home/Pictures/ultima.bmp >>"$LOG" 2>&1
+    _rc=$?
+    if [ "$_rc" = 0 ] && [ -s /home/Pictures/ultima.bmp ]; then
+        _sz=$(wc -c < /home/Pictures/ultima.bmp)
+        publicar ok "bmp|sin-preview|/home/Pictures/ultima.bmp|$_sz"
+        exit 0
+    fi
+    # Respaldo: el camino antiguo (salami-foto), que fija los controles a mano.
+    SALAMI_EXPOSURE=${SALAMI_PHOTO_EXPOSURE:-${SALAMI_EXPOSURE:-3400}} \
+    SALAMI_GAIN=${SALAMI_PHOTO_GAIN:-${SALAMI_GAIN:-256}} \
+    SALAMI_ROT_FOTO=$ROTF \
+        /usr/local/bin/salami-foto >>"$LOG" 2>&1
+    _rc=$?
+    if [ "$_rc" = 0 ] && [ -s /home/Pictures/ultima.bmp ]; then
+        _sz=$(wc -c < /home/Pictures/ultima.bmp)
+        publicar ok "bmp|sin-preview-foto|/home/Pictures/ultima.bmp|$_sz"
+        exit 0
+    fi
+    publicar error "foto fallida (agc rc=$_rc) sin vista previa"
+    exit 3
+fi
+
+# /tmp es tmpfs de 512 MB. Si se llena, el panel se cuelga (msm_dpu "preemption
+# timed out", 2026-12-07): antes de capturar, comprobar hueco y barrer temporales
+# propios de la camara.
+LIBRE=$(df -k /tmp 2>/dev/null | awk 'NR==2{print $4}')
+if [ -n "$LIBRE" ] && [ "$LIBRE" -lt 65536 ]; then
+    echo "poco espacio en /tmp ($LIBRE KB libres)" >>"$LOG"
+    rm -f /tmp/salami-capture.raw /tmp/salami-capture.req
+    /usr/local/bin/salami-avisar "Almacenamiento" "Sin espacio temporal: libera /tmp" >/dev/null 2>&1
+    publicar error "sin espacio en /tmp ($LIBRE KB)"
+    exit 5
+fi
+rm -f /tmp/salami-capture.raw /tmp/salami-capture.req
+# Controles con el stream ya abierto y luego espera de ASENTAMIENTO antes de pedir
+# el frame: medido el 2026-12-08 (3400->100, linterna), el fotograma capturado a
+# 0,05/0,15/0,30 s sigue con la exposicion vieja y a 0,60 s ya sale con la nueva
+# (retardo del pipeline VFE/CSI, ~6-9 frames). Se usa 1,0 s de margen.
+aplica_controles
+if espera_frames 2 5; then
+    sleep 1
+else
+    echo "aviso: no vi frames nuevos tras fijar controles; capturo igual" >>"$LOG"
+fi
+touch /tmp/salami-capture.req
+i=0; while [ ! -s /tmp/salami-capture.raw ] && [ $i -lt 30 ]; do i=$((i+1)); sleep 0.1; done
+if [ ! -s /tmp/salami-capture.raw ]; then
+    echo "sin frame" >>"$LOG"
+    publicar error "sin frame del preview en 3 s"
+    exit 3
+fi
+
+# Exposicion automatica TAMBIEN con la vista previa abierta (2026-12-09): esta ruta fijaba 3400
+# lineas a ciegas, asi que de noche la foto salia oscura. Se mide el RAW capturado y, si esta
+# fuera de rango, se corrige la exposicion y se repite la captura una vez.
+VTS_USADO=380
+p999() { sed -n 's/.*p999=\([0-9]*\).*/\1/p' | head -1; }
+OBJ=${SALAMI_FOTO_OBJETIVO:-700}
+P=$(/usr/local/bin/camquality -f /tmp/salami-capture.raw 2>/dev/null | p999); [ -n "$P" ] || P=0
+echo "medida: p99.9=$P objetivo=$OBJ" >>"$LOG"
+if [ "$P" -gt 0 ] && { [ "$P" -lt $((OBJ * 70 / 100)) ] || [ "$P" -gt $((OBJ * 130 / 100)) ]; }; then
+    EXP=$(/usr/bin/v4l2-ctl -d /dev/v4l-subdev30 --get-ctrl exposure 2>/dev/null | sed 's/.*: *//')
+    EXPMAX=$(/usr/bin/v4l2-ctl -d /dev/v4l-subdev30 --list-ctrls 2>/dev/null | awk '/exposure/{for(i=1;i<=NF;i++) if($i ~ /^max=/){sub("max=","",$i); print $i; exit}}')
+    [ -n "$EXP" ] || EXP=3400; [ -n "$EXPMAX" ] || EXPMAX=3430
+    NUEVA=$((EXP * OBJ / P))
+    [ "$NUEVA" -gt "$EXPMAX" ] && NUEVA=$EXPMAX
+    [ "$NUEVA" -lt 8 ] && NUEVA=8
+    echo "corrijo exposicion: $EXP -> $NUEVA (max $EXPMAX)" >>"$LOG"
+    /usr/bin/v4l2-ctl -d /dev/v4l-subdev30 -c exposure=$NUEVA >/dev/null 2>&1
+    sleep 1
+    rm -f /tmp/salami-capture.raw /tmp/salami-capture.req
+    touch /tmp/salami-capture.req
+    i=0; while [ ! -s /tmp/salami-capture.raw ] && [ $i -lt 30 ]; do i=$((i+1)); sleep 0.1; done
+    if [ -s /tmp/salami-capture.raw ]; then
+        P2=$(/usr/local/bin/camquality -f /tmp/salami-capture.raw 2>/dev/null | p999); [ -n "$P2" ] || P2=0
+        echo "segunda medida: p99.9=$P2" >>"$LOG"
+    fi
+    # Si con la exposicion al maximo sigue oscuro, se sube el tiempo de frame SOLO para esta foto
+    # (la vista previa se queda unos segundos a pocos fps) y se restaura despues.
+    if [ "${P2:-0}" -gt 0 ] && [ "$P2" -lt $((OBJ * 70 / 100)) ] && [ "$NUEVA" -ge "$EXPMAX" ]; then
+        for v in 1520 6080 24320; do
+            /usr/bin/v4l2-ctl -d /dev/v4l-subdev30 -c vertical_blanking=$v >/dev/null 2>&1
+            sleep 1
+            NEMAX=$(/usr/bin/v4l2-ctl -d /dev/v4l-subdev30 --list-ctrls 2>/dev/null | awk '/exposure/{for(i=1;i<=NF;i++) if($i ~ /^max=/){sub("max=","",$i); print $i; exit}}')
+            /usr/bin/v4l2-ctl -d /dev/v4l-subdev30 -c exposure=$NEMAX >/dev/null 2>&1
+            sleep 1
+            rm -f /tmp/salami-capture.raw /tmp/salami-capture.req; touch /tmp/salami-capture.req
+            i=0; while [ ! -s /tmp/salami-capture.raw ] && [ $i -lt 40 ]; do i=$((i+1)); sleep 0.1; done
+            [ -s /tmp/salami-capture.raw ] || continue
+            P3=$(/usr/local/bin/camquality -f /tmp/salami-capture.raw 2>/dev/null | p999); [ -n "$P3" ] || P3=0
+            echo "VTS $v: p99.9=$P3 (max exp $NEMAX)" >>"$LOG"
+            VTS_USADO=$v
+            [ "$P3" -ge $((OBJ * 70 / 100)) ] && break
+        done
+        /usr/bin/v4l2-ctl -d /dev/v4l-subdev30 -c vertical_blanking=380 >/dev/null 2>&1
+    fi
+fi
+mkdir -p /home/cam/raw
+STAMP=$(date +%Y%m%d-%H%M%S)
+cp -f /tmp/salami-capture.raw "/home/cam/raw/snap-$STAMP.raw" 2>/dev/null || true
+ls -1t /home/cam/raw/snap-*.raw 2>/dev/null | tail -n +17 | xargs -r rm -f
+if [ "${SALAMI_KEEP_DNG:-1}" != 0 ] && [ -x /usr/local/bin/raw10dng ]; then
+    /usr/local/bin/raw10dng /tmp/salami-capture.raw "/home/cam/raw/snap-$STAMP.dng" 4096 3072 64 >>"$LOG" 2>&1 || true
+    ls -1t /home/cam/raw/snap-*.dng 2>/dev/null | tail -n +9 | xargs -r rm -f
+fi
+# 2026-12-07: la foto se guarda en JPEG ya rotada. Qt la decodifica directo (los
+# BMP hacian falta miniaturas) y pesa ~1,5 MB en vez de 37 MB. El BMP del
+# pipeline calibrado sigue disponible con SALAMI_KEEP_BMP=1 para editar.
+    # Promedio temporal en escenas oscuras: si el AGC tuvo que subir el VTS, se piden dos frames
+    # mas y raw10color los promedia (el ruido aleatorio baja ~1/sqrt(3)). 2026-12-10.
+    EXTRA_ARGS=""
+    # Activo desde 2026-12-10 01:23: la causa del «promedio plano» era que las tomas extra sumaban su
+    # pedestal (64 counts); resta de negro hecha en raw10color, medido media 94,46 -> 94,62 y ruido
+    # 0,719 -> 0,473. Con el VTS subido se promedian tres tomas.
+    case "$VTS_USADO" in
+        1520|6080|24320)
+            for n in 1 2; do
+                rm -f /tmp/salami-capture.raw /tmp/salami-capture.req
+                touch /tmp/salami-capture.req
+                i=0; while [ ! -s /tmp/salami-capture.raw ] && [ $i -lt 40 ]; do i=$((i+1)); sleep 0.1; done
+                [ -s /tmp/salami-capture.raw ] || break
+                cp -f /tmp/salami-capture.raw "$WORK/extra$n.raw" 2>/dev/null || break
+                EXTRA_ARGS="$EXTRA_ARGS -a $WORK/extra$n.raw"
+            done
+            echo "promedio temporal: $EXTRA_ARGS" >>"$LOG"
+            ;;
+    esac
+
+RAW=/tmp/salami-capture.raw
+JPG=/home/Pictures/foto-$STAMP.jpg
+JPG_OK=0
+# Medido con una foto de la pantalla del escritorio (texto legible) el 2026-12-10 01:45: la foto
+# debe usar EXACTAMENTE el mismo angulo que la vista previa; cualquier paso extra la deja al reves.
+ROTF_FOTO="$ROTF"
+
+if [ -x /usr/local/bin/raw10jpg ]; then
+    if /usr/local/bin/raw10jpg "$RAW" "$JPG" 4096 3072 ${SALAMI_JPEG_Q:-92} "$ROTF_FOTO" >>"$LOG" 2>&1; then
+        JPG_OK=1
+        cp -f "$JPG" "/home/Pictures/foto-$STAMP.jpg" 2>/dev/null || true
+    else
+        echo "raw10jpg fallo, se guarda solo el BMP" >>"$LOG"
+    fi
+fi
+if [ "${SALAMI_FOTO_BMP:-1}" != 0 ]; then
+    if [ "${SALAMI_PHOTO_PIPE:-1}" = 1 ] && [ -x /usr/local/bin/raw10pipe ]; then
+        TONEARG=""
+        if [ -s /usr/local/share/salami/tone-turbo.txt ]; then
+            TONEARG="--tone /usr/local/share/salami/tone-turbo.txt"
+        fi
+        CCM=""
+        [ -s /usr/local/share/salami/ccm-dia.txt ] && CCM="-m $(cat /usr/local/share/salami/ccm-dia.txt)"
+        LSC=""; [ -s /usr/local/share/salami/lsc-grid.txt ] && LSC="-L /usr/local/share/salami/lsc-grid.txt"
+        /usr/local/bin/raw10color "$RAW" "$OUT.orig" 4096 3072 2 $CCM $LSC $EXTRA_ARGS -d -C -S 0.35 >>"$LOG" 2>&1 \
+            || /usr/local/bin/raw10pipe "$RAW" "$OUT.orig" 4096 3072 --awb --ae --denoise 10 $TONEARG >>"$LOG" 2>&1 \
+            || { publicar error "conversion raw10color/raw10pipe fallo"; exit 4; }
+    else
+        /usr/local/bin/raw10color "$RAW" "$OUT.orig" 4096 3072 2 >>"$LOG" 2>&1 \
+            || { publicar error "conversion raw10color fallo"; exit 4; }
+    fi
+    if [ "$ROTF_FOTO" = 0 ]; then
+        mv -f "$OUT.orig" "$OUT"
+    elif python3 /usr/local/bin/rotate24 "$OUT.orig" "$OUT" "$ROTF_FOTO" >>"$LOG" 2>&1; then
+        rm -f "$OUT.orig"
+    else
+        mv -f "$OUT.orig" "$OUT"
+    fi
+    [ -x /usr/local/bin/bmp-sanear ] && /usr/local/bin/bmp-sanear "$OUT" "$OUT.san" >>"$LOG" 2>&1 && mv -f "$OUT.san" "$OUT"
+    cp -f "$OUT" "/home/Pictures/foto-$STAMP.bmp" 2>/dev/null || true
+    # ImageMagick SI esta en el movil (7.1.2): copia JPEG ligera del mismo BMP, para compartir.
+    if command -v magick >/dev/null 2>&1; then
+        magick "$OUT" -quality ${SALAMI_JPEG_Q:-92} "/home/Pictures/foto-$STAMP.jpg" >>"$LOG" 2>&1 || true
+    fi
+    # Retencion: BMP viejos solo si su JPEG ya existe (el JPEG se queda siempre).
+    [ -x /usr/local/bin/salami-fotos-limpiar ] && /usr/local/bin/salami-fotos-limpiar -q >/dev/null 2>&1 &
+fi
+rm -f "$RAW"
+# El BMP de color (raw10color) manda: es el que ve la UI. El JPG queda como archivo.
+if [ -s "$OUT" ]; then
+    _sz=$(wc -c < "$OUT")
+    publicar ok "bmp|$STAMP|$OUT|$_sz"
+    echo "ok"
+    exit 0
+fi
+if [ "$JPG_OK" = 1 ] && [ -s "$JPG" ]; then
+    _sz=$(wc -c < "$JPG")
+    publicar ok "jpg|$STAMP|$JPG|$_sz"
+    echo "ok"
+    exit 0
+fi
+publicar error "no se genero ni JPG ni BMP"
+exit 4

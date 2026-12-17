@@ -1,0 +1,20 @@
+Device state used by the measurements in this repository
+=====================================================
+
+Read-only capture, 2026-12-08 22:24-22:27 UTC, on the device.
+
+    kernel release   7.3.0-rc5-salami-dirty (#259)
+    boot id          5d48763e-c2f6-465e-bafd-34c34c6b07d8
+    live DT sha256   90a5bbdf94f119be91252553b6257f6a43eebc3c8eceb4490fceb08ce0156a7d
+    /sys/firmware/fdt size  134958 bytes
+    i2c device       0-0010  name=imx890
+    modules          qcom_camss, imx890, v4l2_cci, videobuf2_*
+
+Remote processors at that moment:
+
+    remoteproc0  name=modem  firmware=qcom/sm8550/oneplus/salami/modem.mdt
+                 state=running, inside the crash/recover loop
+    remoteproc1  name=adsp   firmware=qcom/sm8550/oneplus/salami/adsp.mdt
+                 state=running
+    remoteproc2  name=cdsp   firmware=qcom/sm8550/oneplus/salami/cdsp.mdt
+                 state=offline

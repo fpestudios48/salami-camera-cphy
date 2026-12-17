@@ -1,0 +1,12 @@
+# Reviewed redact-pii allowlist (2026-12-17): device paths used by the capture
+# scripts and clock rates (600000000, 602500000, 693000000, 800000000) that
+# the phone pattern mistakes for numbers. No real personal data.
+/home/Videos
+/home/Pictures
+/home/log
+/home/cam
+/home/salami
+600000000
+602500000
+693000000
+800000000

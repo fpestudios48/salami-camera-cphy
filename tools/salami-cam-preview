@@ -1,0 +1,91 @@
+#!/bin/sh
+# salami-cam-preview: preview continua RAW10 (JPEG 1024x768) y watchdog de salami-ui.
+#
+# Los controles de exposicion/ganancia se aplican con el STREAM YA ABIERTO y despues
+# de comprobar que el mtime de la vista previa avanza (frames reales). Medido el
+# 2026-12-08: con el stream cerrado el driver solo guarda el valor; al abrir, la tabla
+# de modo escribe su valor por defecto y el primer frame sale con 3404 lineas aunque
+# se pida 100 (ademas el s_ctrl sin alimentacion no escribe nada). Por eso el orden
+# aqui es: arrancar vista previa -> esperar frames -> fijar -> comprobar lectura.
+PIDFILE=/run/salami/cam-preview.pid
+LOG=/home/log/salami-cam-preview.log
+PREVIEW_JPG=/tmp/salami-preview.jpg
+
+# espera_frames N LIM: vuelve 0 cuando el mtime de la vista previa avanzo N veces
+# (LIM en segundos, sondeo cada 50 ms).
+espera_frames() {
+    _n=${1:-2}; _lim=${2:-10}; _i=0; _prev=0; _cambios=0
+    while [ "$_i" -lt $((_lim * 20)) ]; do
+        _i=$((_i + 1))
+        _m=$(stat -c '%y' "$PREVIEW_JPG" 2>/dev/null || echo 0)
+        if [ "$_m" != "$_prev" ] && [ "$_m" != 0 ]; then
+            _prev=$_m; _cambios=$((_cambios + 1))
+            [ "$_cambios" -ge "$_n" ] && return 0
+        fi
+        sleep 0.05
+    done
+    return 1
+}
+
+# aplica_controles: fija exposicion y ganancia en el subdev del sensor (el que tiene
+# exposure y analogue_gain con max > 100) y deja la lectura de vuelta en el log.
+aplica_controles() {
+    _exp=${SALAMI_EXPOSURE:-${SALAMI_PHOTO_EXPOSURE:-3400}}
+    _gain=${SALAMI_GAIN:-${SALAMI_PHOTO_GAIN:-256}}
+    for sd in /dev/v4l-subdev*; do
+        MAXG=$(v4l2-ctl -d "$sd" --list-ctrls 2>/dev/null | awk '/analogue_gain/{for(i=1;i<=NF;i++) if($i ~ /^max=/){sub("max=","",$i); print $i; exit}}')
+        if [ -n "$MAXG" ] && [ "$MAXG" -gt 100 ]; then
+            v4l2-ctl -d "$sd" -c "exposure=$_exp,analogue_gain=$_gain" >>"$LOG" 2>&1
+            _rb=$(v4l2-ctl -d "$sd" --get-ctrl exposure,analogue_gain 2>/dev/null | tr '\n' ' ')
+            echo "controles en $sd: pedido exp=$_exp gain=$_gain, leido: $_rb" >>"$LOG"
+            return 0
+        fi
+    done
+    echo "controles: no encontre el subdev del sensor" >>"$LOG"
+    return 1
+}
+
+case "${1:-start}" in
+    start)
+        if pidof raw10preview >/dev/null 2>&1; then exit 0; fi
+        rm -f "$PIDFILE" "$PREVIEW_JPG"
+        mkdir -p /home/log
+        /usr/local/bin/salami-camara-prep >/dev/null 2>&1 || exit 2
+        setsid sh -c '
+            /usr/local/bin/raw10preview "$(/usr/local/bin/salami-cam-dev 2>/dev/null || echo /dev/video6)" 4 >/dev/null 2>>/home/log/salami-cam-preview.log &
+            CP=$!
+            while kill -0 $CP 2>/dev/null; do
+                found=0; for c in /proc/[0-9]*/comm; do case "$(cat "$c" 2>/dev/null)" in salami-ui|salami-ui-bin) true;; *) false;; esac && found=1 && break; done
+                if [ "$found" = 0 ]; then kill -TERM $CP 2>/dev/null; break; fi
+                sleep 1
+            done
+            rm -f /run/salami/cam-preview.pid' salami-cam-preview >>/home/log/salami-cam-preview.log 2>&1 < /dev/null &
+        echo $! > "$PIDFILE"
+        # El stream tarda en arrancar (modulos, probe, tabla de modo). Solo se fijan los
+        # controles cuando hay frames de verdad; si no, se sale con error en vez de
+        # dejar la preview con valores por defecto.
+        if espera_frames 2 10; then
+            aplica_controles
+            # retardo del pipeline medido: ~0,6 s hasta que el fotograma sale con el
+            # valor nuevo; 0,4 s de margen para que la vista previa no muestre el viejo.
+            sleep 1
+            exit 0
+        fi
+        echo "ERROR: raw10preview no entrega frames en 10 s; no aplico controles" >>"$LOG"
+        exit 3 ;;
+    stop)
+        if [ -f "$PIDFILE" ]; then
+            PID=$(cat "$PIDFILE" 2>/dev/null)
+            case "$PID" in ''|*[!0-9]*) PID="" ;; esac
+            # Solo mata el grupo si el PID sigue siendo nuestro wrapper (evita
+            # matar un proceso ajeno si el PID se reutilizo o el fichero es viejo).
+            if [ -n "$PID" ] && [ -r "/proc/$PID/cmdline" ] &&
+               tr '\0' ' ' < "/proc/$PID/cmdline" 2>/dev/null | grep -q 'salami-cam-preview'; then
+                kill -TERM "-$PID" 2>/dev/null || kill "$PID" 2>/dev/null
+            fi
+        fi
+        rm -f "$PIDFILE"
+        exit 0 ;;
+    status) [ -s "$PREVIEW_JPG" ] && echo 1 || echo 0; exit 0 ;;
+    *) echo "uso: $0 start|stop|status" >&2; exit 2 ;;
+esac

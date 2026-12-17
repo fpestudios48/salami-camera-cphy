@@ -1,0 +1,8 @@
+#!/bin/sh
+# salami-camara-prep (usuario): pide a salamid la carga/preparacion del media
+# graph de camara. El script root original vive en
+# /usr/local/libexec/salami/camera-prep; aqui no se ejecuta insmod ni media-ctl.
+case "$#" in
+    0) exec /usr/local/bin/salami-ctl camera.prep ;;
+    *) echo "uso: $0" >&2; exit 2 ;;
+esac
