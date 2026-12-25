@@ -1,0 +1,9 @@
+# Reviewed redact-pii allowlist (2026-12-25): device path used by the C tools
+# and link/pixel clock rates (600000000, 602500000, 693000000, 800000000) that
+# the phone pattern mistakes for numbers. Capture scripts moved to salami-shell;
+# no real personal data here.
+/home/salami
+600000000
+602500000
+693000000
+800000000

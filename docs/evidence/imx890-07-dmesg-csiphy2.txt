@@ -1,0 +1,22 @@
+CSIPHY2 / CSID2 C-PHY indicators  (#259, boot 5d48763e)
+=======================================================
+
+Evidence level: measured, 2026-12-08 18:53-19:07 CET, stream of 10 frames,
+captures of the same configuration repeated three times.
+
+[  107.399466] qcom-camss acb7000.isp: csid2 C-PHY rx_cfg0=0x01302102
+[  107.399488] qcom-camss acb7000.isp: cphy v212: phy=2 rate=1500 mbps lane_en=0x2a
+[  107.399763] qcom-camss acb7000.isp: cphy v212: 1000=0000000e 1014=0000002a 1018=00000001 101c=0000007a
+[  238.027893] qcom-camss acb7000.isp: csiphy2 irq_count=3764 ctrl0=0000000e lane_en=0000002a glbl=00000000
+[  238.028013] qcom-camss acb7000.isp: csiphy2 lane0 status: 00000000 00000000 00000000 00000000 00000000
+[  238.028031] qcom-camss acb7000.isp: csiphy2 lane1 status: 00000000 00000000 00000000 00000000 00000000
+[  238.028048] qcom-camss acb7000.isp: csiphy2 lane2 status: 00000000 00000000 00000000 00000000 00000000
+[  238.028064] qcom-camss acb7000.isp: csiphy2 lane3 status: 00000000 00000000 00000000 00000000 00000000
+[  238.028078] qcom-camss acb7000.isp: csiphy2 3ph status0: 00000006 00000006 00000006
+[  238.028091] qcom-camss acb7000.isp: csiphy2 3ph status1: 00000000 00000000 00000000
+
+Reading: 3ph status0 = 0x6 for each of the three trios is the C-PHY lock
+indicator; irq_count is a cumulative interrupt counter (1,481,461 later in the
+same boot, so it is not per stream). lane0..3 status reading zero is expected
+in C-PHY and is not a failure. Before the fix, 3ph status0 was all zero and no
+frames arrived.

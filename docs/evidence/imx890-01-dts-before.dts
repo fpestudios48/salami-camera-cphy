@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-2.0-only
+//
+// IMX890 device-tree node before the fix. The four supply names are not read
+// by the driver and the I2C address does not match the module.
+//
+// Source: arch/arm64/boot/dts/qcom/sm8550-oneplus-salami.dts, Linux v7.3-rc5
+// with the OnePlus 11 (salami) mainline port. Node as shipped in the A6 and
+// panel-60Hz images. One comment line elided; whitespace normalised.
+
+&cci0_i2c0 {
+	imx890: sensor@1a {
+		compatible = "sony,imx890";
+		reg = <0x1a>;
+		clocks = <&camcc CAM_CC_MCLK2_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK2_CLK>;
+		assigned-clock-rates = <19200000>;
+		reset-gpios = <&tlmm 117 GPIO_ACTIVE_LOW>;
+		pinctrl-0 = <&cam2_default>;
+		pinctrl-names = "default";
+		avdd-supply = <&vreg_l3m_2p8>;
+		dvdd-supply = <&vreg_l1m_1p104>;
+		dovdd-supply = <&vreg_l5n>;
+		vaf-supply = <&vreg_l6m_2p8>;
+		port {
+			imx890_ep: endpoint {
+				clock-lanes = <4>;
+				data-lanes = <0 1 2 3>;
+				link-frequencies = /bits/ 64 <600000000>;
+				remote-endpoint = <&csiphy2_ep7>;
+			};
+		};
+	};
+};

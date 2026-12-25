@@ -1,0 +1,49 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+Regulator nodes used by the corrected IMX890 node. Quoted from the port device
+tree (Linux v7.3-rc5, OnePlus 11 salami). Both PM8010 rails already existed
+before the camera fix and had no consumer.
+
+/* regulators-6: vreg_l5n is cam_vio */
+	vreg_l5n: ldo5 {
+		regulator-name = "vreg_l5n_1p8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+	};
+
+/* regulators-7: compatible = "qcom,pm8010-rpmh-regulators", pmic-id = "m" */
+	vreg_l1m_1p104: ldo1 {
+		regulator-name = "vreg_l1m_1p104";
+		regulator-min-microvolt = <1104000>;
+		regulator-max-microvolt = <1104000>;
+		regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+	};
+
+	vreg_l3m_2p8: ldo3 {
+		regulator-name = "vreg_l3m_2p8";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+	};
+
+	vreg_l4m_2p8: ldo4 {
+		regulator-name = "vreg_l4m_2p8";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+	};
+
+	vreg_l5m_1p8: ldo5 {
+		regulator-name = "vreg_l5m_1p8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+	};
+
+	vreg_l6m_2p8: ldo6 {
+		regulator-name = "vreg_l6m_2p8";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+	};

@@ -1,0 +1,13 @@
+SALAMI camera C-PHY — license map
+
+Userland tools (tools/) and documentation (README.md, MANIFEST.md, CHANGELOG.md,
+docs/, patches/README.md) are licensed under the GNU Affero General Public
+License, version 3 or later (AGPL-3.0-or-later); the full text is in LICENSE.
+
+Kernel-derived material remains GPL-2.0-only: patches/*.patch, dtb/*.dts,
+sm8550-oneplus-salami.dts and the DTS snapshots under docs/evidence/*.dts modify
+or copy Linux kernel sources (GPL-2.0-only). The GPL-2.0 text is in
+LICENSE-GPL-2.0. Those files cannot be relicensed under AGPL; this repository is
+a mixed-licence work in which each part keeps its own licence. The AGPL userland
+tools are independent programs and do not link against kernel code.
+

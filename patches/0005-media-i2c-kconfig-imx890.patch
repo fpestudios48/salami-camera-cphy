@@ -1,0 +1,18 @@
+--- a/drivers/media/i2c/Kconfig
++++ b/drivers/media/i2c/Kconfig
+@@ -267,6 +267,15 @@
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called imx355.
+ 
++config VIDEO_IMX890
++	tristate "Sony IMX890 sensor support"
++	select V4L2_CCI_I2C
++	help
++	  This is a V4L2 sensor driver for the Sony IMX890 50MP camera sensor.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called imx890.
++
+ config VIDEO_IMX412
+ 	tristate "Sony IMX412 sensor support"
+ 	depends on OF
