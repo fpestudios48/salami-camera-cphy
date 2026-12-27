@@ -73,6 +73,13 @@ echo "== raw10color"
 [ "$(head -c 2 "$TMP/color.bmp")" = "BM" ] || { echo "raw10color BMP invalido"; exit 1; }
 echo "  ok"
 
+echo "== raw10color --gris-mundo --tinte"
+"$TMP/raw10color" "$RAW" "$TMP/color2.bmp" $W $H 2 --gris-mundo --tinte 1.5,0.9 2>"$TMP/color2.log"
+[ "$(head -c 2 "$TMP/color2.bmp")" = "BM" ] || { echo "raw10color gris-mundo BMP invalido"; exit 1; }
+grep -q 'gris-mundo' "$TMP/color2.log" || { echo "raw10color sin AWB gris-mundo"; exit 1; }
+grep -q 'tinte=1.50,0.90' "$TMP/color2.log" || { echo "raw10color sin tinte"; exit 1; }
+echo "  ok"
+
 echo "== camquality"
 dd if=/dev/zero of="$TMP/full.raw" bs=1024 count=15360 2>/dev/null
 "$TMP/camquality" -f "$TMP/full.raw" > "$TMP/camquality.out" 2>/dev/null

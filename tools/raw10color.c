@@ -19,7 +19,11 @@
  *   -w N      nivel de blanco (default 1023)
  *   -g X      gamma (default 2.2; 1 = lineal)
  *   -s X      saturacion (default 1.10)
- *   -k R,G,B  ganancias AWB fijas (default: shades-of-gray)
+ *   -k R,G,B  ganancias AWB fijas (default: blanco por percentiles p95)
+ *   --gris-mundo  AWB gris-mundo de la escena (medias R,G,B con pedestal, como
+ *             raw10jpg): kr=mg/mr, kb=mg/mb. Se adapta a la luz de cada toma.
+ *   --tinte R,B  multiplica las ganancias kr y kb (compensacion de tinte fija,
+ *             calibrada contra OOS; default 1,1).
  *   -m m0,..,m8  matriz de color fila a fila (default: identidad)
  *   -D 0|1    solo con bloque 1: 0 = bilineal (default), 1 = diferencias de color
  *   -q        no imprime las ganancias
@@ -235,7 +239,7 @@ static int cmpf_p(const void *a, const void *b) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [bloque] [-b N] [-w N] [-g X] [-s X] [-k R,G,B] [-m 9 numeros] [-D 0|1] [-q] [-r N]\n               [-F flat.raw] [-L rejilla.txt | --grid-color rejilla3.txt] [--save-grid f] [--save-grid-color f]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [bloque] [-b N] [-w N] [-g X] [-s X] [-k R,G,B | --gris-mundo] [--tinte R,B] [-m 9 numeros] [-D 0|1] [-q] [-r N]\n               [-F flat.raw] [-L rejilla.txt | --grid-color rejilla3.txt] [--save-grid f] [--save-grid-color f]\n", argv[0]); return 2; }
     int W = 4096, H = 3072, B = 2;
     if (argc > 3 && argv[3][0] != '-') W = atoi(argv[3]);
     if (argc > 4 && argv[4][0] != '-') H = atoi(argv[4]);
@@ -247,7 +251,8 @@ int main(int argc, char **argv) {
      * -r N lo fuerza. Detalle: RE/CAMARA-FULLRES-LSC-EN-MOVIL-2026-12-10.md seccion 8. */
     int cdenoise = 0; int crad = ((W / (B > 0 ? B : 1)) >= 3000) ? 2 : 1;
     int denoise = 0; double scurve = 0.0;
-    double kR = 0, kG = 1, kB = 0; int kfijo = 0;
+    double kR = 0, kG = 1, kB = 0; int kfijo = 0; int awb_gris = 0;
+    double tR = 1.0, tB = 1.0;
     double M[9] = {1,0,0, 0,1,0, 0,0,1}; int quiet = 0;
     const char *flatfile = NULL, *gridfile = NULL, *gridcolor = NULL;
     const char *savegrid = NULL, *savegridcolor = NULL;
@@ -263,6 +268,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-D") && i + 1 < argc) demo_mode = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-S") && i + 1 < argc) scurve = atof(argv[++i]);
         else if (!strcmp(argv[i], "-k") && i + 1 < argc) { if (sscanf(argv[++i], "%lf,%lf,%lf", &kR, &kG, &kB) == 3) kfijo = 1; }
+        else if (!strcmp(argv[i], "--gris-mundo")) awb_gris = 1;
+        else if (!strcmp(argv[i], "--tinte") && i + 1 < argc) { double a, b; if (sscanf(argv[++i], "%lf,%lf", &a, &b) == 2 && a > 0 && b > 0) { tR = a; tB = b; } }
         else if (!strcmp(argv[i], "-m") && i + 1 < argc) { if (sscanf(argv[++i], "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", &M[0],&M[1],&M[2],&M[3],&M[4],&M[5],&M[6],&M[7],&M[8]) != 9) { fprintf(stderr, "matriz: hacen falta 9 numeros\n"); return 2; } }
         else if (!strcmp(argv[i], "-F") && i + 1 < argc) flatfile = argv[++i];
         else if (!strcmp(argv[i], "-L") && i + 1 < argc) gridfile = argv[++i];
@@ -364,7 +371,16 @@ int main(int argc, char **argv) {
      * blanco de la escena; la media de toda la imagen se deja llevar por la lampara y saca la foto
      * verde (medido: mesa blanca con antorcha, R 65 / G 92 / B 58). Se toma el percentil 95 de cada
      * plano y se normaliza al verde. Si no hay senal suficiente, neutro. */
-    if (!kfijo) {
+    if (awb_gris) {
+        /* AWB por escena: gris-mundo sobre toda la imagen, con el pedestal incluido
+         * en las medias (mismo criterio que raw10jpg, validado el 2026-12-27 contra
+         * OOS en 7 escenas: kr 1,18-1,86 / kb 1,14-2,12 segun la luz). */
+        double sr = 0, sg = 0, sb = 0;
+        for (size_t i = 0; i < npix; i++) { sr += R[i]; sg += G[i]; sb += Bl[i]; }
+        sr = sr / (double)npix + black; sg = sg / (double)npix + black; sb = sb / (double)npix + black;
+        if (sg > 1 && sr > 1 && sb > 1) { kR = sg / sr; kB = sg / sb; kG = 1.0; kfijo = 1; }
+        if (!quiet) fprintf(stderr, "awb: gris-mundo escena R=%.1f G=%.1f B=%.1f (con negro=%.0f)\n", sr, sg, sb, black);
+    } else if (!kfijo) {
         size_t paso = npix / 200000; if (!paso) paso = 1;
         double *sr = malloc(200001 * sizeof(double)), *sg = malloc(200001 * sizeof(double)), *sb = malloc(200001 * sizeof(double));
         size_t k = 0;
@@ -571,7 +587,8 @@ int main(int argc, char **argv) {
             free(lv);
         }
     }
-    if (!quiet) fprintf(stderr, "awb: kr=%.4f kg=%.4f kb=%.4f (negro=%.0f blanco=%.0f)\n", kR, kG, kB, black, white);
+    kR *= tR; kB *= tB;
+    if (!quiet) fprintf(stderr, "awb: kr=%.4f kg=%.4f kb=%.4f (negro=%.0f blanco=%.0f tinte=%.2f,%.2f)\n", kR, kG, kB, black, white, tR, tB);
     /* 3) BMP 24 bits bottom-up, con matriz de color, gamma y niveles fijos */
     double esc = 255.0 / clampd(white - black, 1, 65535);
     int fila = (OW * 3 + 3) & ~3;
