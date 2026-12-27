@@ -25,7 +25,8 @@
  *   --tinte R,B  multiplica las ganancias kr y kb (compensacion de tinte fija,
  *             calibrada contra OOS; default 1,1).
  *   -m m0,..,m8  matriz de color fila a fila (default: identidad)
- *   -D 0|1    solo con bloque 1: 0 = bilineal (default), 1 = diferencias de color
+ *   -D 0|1|2  solo con bloque 1: 0 = bilineal, 1 = diferencias de color,
+ *             2 = Malvar-He-Cutler (bilineal corregido por gradiente, default)
  *   -q        no imprime las ganancias
  */
 #include <stdio.h>
@@ -45,15 +46,20 @@ static float lsc[3][LSC_ROWS][LSC_COLS];
 static int lsc_on = 0;
 static int lsc_planos = 1;
 /* --- Demosaico a resolucion completa (bloque 1). Patron SGRBG10: R en (par,par),
- * B en (impar,impar), G en el resto. Dos modos:
- *   0 = bilineal clasico (por defecto; midio menos error que el otro en las dos escenas del
- *       banco cam-demosaic-test.py: MAE 1,10 vs 1,20 sin ruido y 7,96 vs 8,89 con ruido);
+ * B en (impar,impar), G en el resto. Tres modos:
+ *   0 = bilineal clasico (midio menos error que las diferencias de color en el banco
+ *       cam-demosaic-test.py: MAE 1,10 vs 1,20 sin ruido y 7,96 vs 8,89 con ruido);
  *   1 = diferencias de color: verde bilineal y despues (R-G) y (B-G) interpoladas como planos
  *       propios, como hacen los ISP. Suaviza mas la crominancia (en la cocina real, sd de
- *       (R-G) 9,81 vs 10,34) y por eso puede interesar de noche.
+ *       (R-G) 9,81 vs 10,34) y por eso puede interesar de noche;
+ *   2 = Malvar-He-Cutler (2004): filtros lineales 5x5 que corrigen el bilineal con el gradiente
+ *       local. Es el default desde 2026-12-27 por medirse en RAW reales (122148, recorte 1:1 del
+ *       edificio: gradiente 4,02 -> 4,26 = +6 %, ruido local 2,78 -> 3,09 = +11 %). OJO: en el
+ *       banco sintetico cam-demosaic-test.py el bilineal da menos MAE (1,10 vs 1,24 en bordes;
+ *       7,96 vs 9,33 con ruido); lo que importa aqui es el RAW real.
  * Los bordes se resuelven por espejo (conserva la fase Bayer). El pedestal se resta una vez
  * por muestra. */
-static int demo_mode = 0;
+static int demo_mode = 2;
 
 static inline uint16_t raw_at(const uint16_t *P, int W, int H, int y, int x) {
     /* Espejo, no clamp: al reflejar se conserva la PARIDAD (fase Bayer) del borde. Con clamp
@@ -88,8 +94,57 @@ static double bil_pair(const uint16_t *P, int W, int H, int y, int x, int horizo
     return (raw_at(P, W, H, y - 1, x) + raw_at(P, W, H, y + 1, x)) / 2.0;
 }
 
+/* Malvar-He-Cutler (2004) sobre el patron SGRBG10 (R en par,par; B en impar,impar).
+ * Copia Q con dos muestras de borde espejo por lado para indexar los 5x5 sin llamar a raw_at
+ * por pixel. Devuelve 0 si lo hizo; -1 si no hay memoria (el llamador cae a bilineal). */
+static int demo_malvar(const uint16_t *P, int W, int H, double black, int accum,
+                       float *R, float *G, float *B) {
+    int PW = W + 4, PH = H + 4;
+    float *Q = malloc((size_t)PW * PH * sizeof(float));
+    if (!Q) return -1;
+    for (int y = -2; y < H + 2; y++)
+        for (int x = -2; x < W + 2; x++)
+            Q[(size_t)(y + 2) * PW + (x + 2)] = (float)((double)raw_at(P, W, H, y, x) - black);
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            size_t i = (size_t)y * W + x;
+            int c = r10_canal(y, x);
+            float *q = Q + (size_t)(y + 2) * PW + (x + 2);
+            double gr_gb = (4.0 * q[0]
+                            + 2.0 * (q[-PW] + q[PW] + q[-1] + q[1])
+                            - (q[-2 * PW] + q[2 * PW] + q[-2] + q[2])) / 8.0;
+            double a = (5.0 * q[0] + 4.0 * (q[-1] + q[1])
+                        - (q[-2] + q[2])
+                        - (q[-PW - 1] + q[-PW + 1] + q[PW - 1] + q[PW + 1])
+                        + 0.5 * (q[-2 * PW] + q[2 * PW])) / 8.0;
+            double at = (5.0 * q[0] + 4.0 * (q[-PW] + q[PW])
+                         - (q[-2 * PW] + q[2 * PW])
+                         - (q[-PW - 1] + q[-PW + 1] + q[PW - 1] + q[PW + 1])
+                         + 0.5 * (q[-2] + q[2])) / 8.0;
+            double rb_rr = (6.0 * q[0]
+                            + 2.0 * (q[-PW - 1] + q[-PW + 1] + q[PW - 1] + q[PW + 1])
+                            - 1.5 * (q[-2 * PW] + q[2 * PW] + q[-2] + q[2])) / 8.0;
+            double r, g, b;
+            if (c == 0) { r = q[0]; g = gr_gb; b = rb_rr; }
+            else if (c == 2) { b = q[0]; g = gr_gb; r = rb_rr; }
+            else if (!(y & 1)) { r = a; g = q[0]; b = at; }   /* G en fila R */
+            else { r = at; g = q[0]; b = a; }                /* G en fila B */
+            if (r < 0) r = 0;
+            if (g < 0) g = 0;
+            if (b < 0) b = 0;
+            if (accum) { R[i] += (float)r; G[i] += (float)g; B[i] += (float)b; }
+            else { R[i] = (float)r; G[i] = (float)g; B[i] = (float)b; }
+        }
+    free(Q);
+    return 0;
+}
+
 static void demo_full(const uint16_t *P, int W, int H, double black, int mode, int accum,
                       float *R, float *G, float *B) {
+    if (mode == 2) {
+        if (demo_malvar(P, W, H, black, accum, R, G, B) == 0) return;
+        mode = 0;                             /* sin memoria: se queda en bilineal */
+    }
     if ((W & 1) || (H & 1)) mode = 0;      /* la rejilla de croma pide dimensiones pares */
     size_t np = (size_t)W * H;
     float *Gp = malloc(np * sizeof(float));
@@ -239,7 +294,7 @@ static int cmpf_p(const void *a, const void *b) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [bloque] [-b N] [-w N] [-g X] [-s X] [-k R,G,B | --gris-mundo] [--tinte R,B] [-m 9 numeros] [-D 0|1] [-q] [-r N]\n               [-F flat.raw] [-L rejilla.txt | --grid-color rejilla3.txt] [--save-grid f] [--save-grid-color f]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [bloque] [-b N] [-w N] [-g X] [-s X] [-k R,G,B | --gris-mundo] [--tinte R,B] [-m 9 numeros] [-D 0|1|2] [-q] [-r N]\n               [-F flat.raw] [-L rejilla.txt | --grid-color rejilla3.txt] [--save-grid f] [--save-grid-color f]\n", argv[0]); return 2; }
     int W = 4096, H = 3072, B = 2;
     if (argc > 3 && argv[3][0] != '-') W = atoi(argv[3]);
     if (argc > 4 && argv[4][0] != '-') H = atoi(argv[4]);
@@ -301,7 +356,7 @@ int main(int argc, char **argv) {
             raw[p] = px[p % 4];
         }
         demo_full(raw, W, H, black, demo_mode, 0, R, G, Bl);
-        if (!quiet) fprintf(stderr, "demosaico: %s %dx%d\n", demo_mode ? "diferencias de color" : "bilineal", OW, OH);
+        if (!quiet) fprintf(stderr, "demosaico: %s %dx%d\n", demo_mode == 2 ? "malvar" : demo_mode ? "diferencias de color" : "bilineal", OW, OH);
     } else {
     /* 1) demosaico por bloques + resta de negro */
     size_t idx = 0;
