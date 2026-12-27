@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `raw10color --csombra N` (with `-C`): shadow chroma smoothing on the
+  (R-G, B-G) chroma planes, mask-weighted by green with bi-linear tile
+  blending (`--csombra-umbral A,B`, default 20,120). On the 2026-12-27
+  window raw the dark-frame chroma noise drops from hf (R-G,B-G) 1.79/0.91
+  to 1.07/0.58 with tile 16 and threshold 10,60, while global L, R/G and
+  B/G stay unchanged. Across 7 paired scenes the shadow (L<80) chroma HF
+  drops 7..50 % (pasillo 1.94->1.80, papel 1.67->0.83). Off by default;
+  `--csombra-umbral` defaults to 20,120 and needs `-C` to do anything.
 - `raw10color --hdesat K`: highlight desaturation towards luma above channel
   maximum K (0..1, off by default). Clipped highlights under a warm AWB gain
   no longer come out pink (measured on the 2026-12-27 window photo: bright

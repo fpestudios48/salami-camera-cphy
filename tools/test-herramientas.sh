@@ -85,6 +85,12 @@ echo "== raw10color --hdesat"
 [ "$(head -c 2 "$TMP/color3.bmp")" = "BM" ] || { echo "raw10color hdesat BMP invalido"; exit 1; }
 echo "  ok"
 
+echo "== raw10color --csombra"
+"$TMP/raw10color" "$RAW" "$TMP/color4.bmp" $W $H 2 -C --csombra 4 --csombra-umbral 10,60 2>"$TMP/color4.log"
+[ "$(head -c 2 "$TMP/color4.bmp")" = "BM" ] || { echo "raw10color csombra BMP invalido"; exit 1; }
+grep -q 'csombra: croma de sombras' "$TMP/color4.log" || { echo "raw10color sin csombra"; exit 1; }
+echo "  ok"
+
 echo "== camquality"
 dd if=/dev/zero of="$TMP/full.raw" bs=1024 count=15360 2>/dev/null
 "$TMP/camquality" -f "$TMP/full.raw" > "$TMP/camquality.out" 2>/dev/null

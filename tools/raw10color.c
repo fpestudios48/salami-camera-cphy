@@ -28,6 +28,13 @@
  *             (0..1, sobre la salida gamma; default 0 = apagado). Con K=0.78 las
  *             luces recortadas del sensor salen BLANCAS en vez de rosadas por la
  *             ganancia de rojo del AWB (medido 2026-12-27: cielo R/G 1,08 -> 1,00).
+ *   --csombra N  con -C: suaviza la crominancia SOLO en sombras (mascara por la verde)
+ *             con teselas de N pixeles; quita el moteado verde/magenta de los
+ *             marcos oscuros sin tocar el detalle ni el color fuera de sombra
+ *             (medido 2026-12-27 en 7 escenas: croma HF en sombra -7..-50 %,
+ *             L/R-G/B-G globales iguales; default 0 = apagado)
+ *   --csombra-umbral A,B  verde (lineal, con ganancias) de peso 1 en A y 0 en B
+ *             (default 20,120)
  *   -m m0,..,m8  matriz de color fila a fila (default: identidad)
  *   -D 0|1|2  solo con bloque 1: 0 = bilineal, 1 = diferencias de color,
  *             2 = Malvar-He-Cutler (bilineal corregido por gradiente, default)
@@ -298,7 +305,7 @@ static int cmpf_p(const void *a, const void *b) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [bloque] [-b N] [-w N] [-g X] [-s X] [-k R,G,B | --gris-mundo] [--tinte R,B] [--hdesat K] [-m 9 numeros] [-D 0|1|2] [-q] [-r N]\n               [-F flat.raw] [-L rejilla.txt | --grid-color rejilla3.txt] [--save-grid f] [--save-grid-color f]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [bloque] [-b N] [-w N] [-g X] [-s X] [-k R,G,B | --gris-mundo] [--tinte R,B] [--hdesat K] [--csombra N] [--csombra-umbral A,B] [-m 9 numeros] [-D 0|1|2] [-q] [-r N]\n               [-F flat.raw] [-L rejilla.txt | --grid-color rejilla3.txt] [--save-grid f] [--save-grid-color f]\n", argv[0]); return 2; }
     int W = 4096, H = 3072, B = 2;
     if (argc > 3 && argv[3][0] != '-') W = atoi(argv[3]);
     if (argc > 4 && argv[4][0] != '-') H = atoi(argv[4]);
@@ -310,6 +317,7 @@ int main(int argc, char **argv) {
      * -r N lo fuerza. Detalle: RE/CAMARA-FULLRES-LSC-EN-MOVIL-2026-12-10.md seccion 8. */
     int cdenoise = 0; int crad = ((W / (B > 0 ? B : 1)) >= 3000) ? 2 : 1;
     int denoise = 0; double scurve = 0.0; double hdesat = 0.0;
+    int csombra = 0; double csombra0 = 20, csombra1 = 120;
     double kR = 0, kG = 1, kB = 0; int kfijo = 0; int awb_gris = 0;
     double tR = 1.0, tB = 1.0;
     double M[9] = {1,0,0, 0,1,0, 0,0,1}; int quiet = 0;
@@ -327,6 +335,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-D") && i + 1 < argc) demo_mode = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-S") && i + 1 < argc) scurve = atof(argv[++i]);
         else if (!strcmp(argv[i], "--hdesat") && i + 1 < argc) hdesat = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--csombra") && i + 1 < argc) csombra = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--csombra-umbral") && i + 1 < argc) { double a, b; if (sscanf(argv[++i], "%lf,%lf", &a, &b) == 2 && b > a) { csombra0 = a; csombra1 = b; } }
         else if (!strcmp(argv[i], "-k") && i + 1 < argc) { if (sscanf(argv[++i], "%lf,%lf,%lf", &kR, &kG, &kB) == 3) kfijo = 1; }
         else if (!strcmp(argv[i], "--gris-mundo")) awb_gris = 1;
         else if (!strcmp(argv[i], "--tinte") && i + 1 < argc) { double a, b; if (sscanf(argv[++i], "%lf,%lf", &a, &b) == 2 && a > 0 && b > 0) { tR = a; tB = b; } }
@@ -520,6 +530,59 @@ int main(int argc, char **argv) {
                     t1[(size_t)y * OW + x] = (float)(s1 / n);
                     t2[(size_t)y * OW + x] = (float)(s2 / n);
                 }
+            if (csombra > 0) {
+                /* Croma de sombras: donde la verde es baja el ruido de color se ve como
+                 * manchas verdes/magentas. Se funde (R-G,B-G) con una media ponderada por
+                 * una mascara de sombra (media por teselas, interpolada bilineal). La media
+                 * es ponderada por la mascara: un blanco al lado no mete color en la sombra. */
+                int tw = (OW + csombra - 1) / csombra, th = (OH + csombra - 1) / csombra;
+                double *st1 = calloc((size_t)tw * th, sizeof(double));
+                double *st2 = calloc((size_t)tw * th, sizeof(double));
+                double *std = calloc((size_t)tw * th, sizeof(double));
+                if (st1 && st2 && std) {
+                    for (int y = 0; y < OH; y++)
+                        for (int x = 0; x < OW; x++) {
+                            size_t i = (size_t)y * OW + x;
+                            double g = G[i] * kG;
+                            double w = (csombra1 - g) / (csombra1 - csombra0);
+                            if (w <= 0) continue;
+                            if (w > 1) w = 1;
+                            w = w * w * (3 - 2 * w);
+                            size_t t = (size_t)(y / csombra) * tw + (x / csombra);
+                            st1[t] += t1[i] * w; st2[t] += t2[i] * w; std[t] += w;
+                        }
+                    for (int y = 0; y < OH; y++)
+                        for (int x = 0; x < OW; x++) {
+                            size_t i = (size_t)y * OW + x;
+                            double g = G[i] * kG;
+                            double w = (csombra1 - g) / (csombra1 - csombra0);
+                            if (w <= 0) continue;
+                            if (w > 1) w = 1;
+                            w = w * w * (3 - 2 * w);
+                            double fx = ((double)x + 0.5) / csombra - 0.5;
+                            double fy = ((double)y + 0.5) / csombra - 0.5;
+                            int x0 = (int)floor(fx), y0 = (int)floor(fy);
+                            double dx = fx - x0, dy = fy - y0;
+                            int xa = x0 < 0 ? 0 : (x0 >= tw ? tw - 1 : x0);
+                            int xb = x0 + 1 < 0 ? 0 : (x0 + 1 >= tw ? tw - 1 : x0 + 1);
+                            int ya = y0 < 0 ? 0 : (y0 >= th ? th - 1 : y0);
+                            int yb = y0 + 1 < 0 ? 0 : (y0 + 1 >= th ? th - 1 : y0 + 1);
+                            size_t ta = (size_t)ya * tw, tb = (size_t)yb * tw;
+                            double d = (std[ta+xa] * (1-dx) + std[ta+xb] * dx) * (1-dy)
+                                     + (std[tb+xa] * (1-dx) + std[tb+xb] * dx) * dy;
+                            if (d <= 1e-9) continue;
+                            double b1 = ((st1[ta+xa] * (1-dx) + st1[ta+xb] * dx) * (1-dy)
+                                       + (st1[tb+xa] * (1-dx) + st1[tb+xb] * dx) * dy) / d;
+                            double b2 = ((st2[ta+xa] * (1-dx) + st2[ta+xb] * dx) * (1-dy)
+                                       + (st2[tb+xa] * (1-dx) + st2[tb+xb] * dx) * dy) / d;
+                            t1[i] = (float)(t1[i] + w * (b1 - t1[i]));
+                            t2[i] = (float)(t2[i] + w * (b2 - t2[i]));
+                        }
+                    if (!quiet) fprintf(stderr, "csombra: croma de sombras con tesela %d y umbral verde %.0f-%.0f\n",
+                                        csombra, csombra0, csombra1);
+                }
+                free(st1); free(st2); free(std);
+            }
             for (size_t i = 0; i < npix; i++) {
                 double g = G[i] * kG;
                 R[i] = (float)((g + t1[i]) / (kR != 0 ? kR : 1));
