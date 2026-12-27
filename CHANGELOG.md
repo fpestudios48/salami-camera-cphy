@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `raw10color --hdesat K`: highlight desaturation towards luma above channel
+  maximum K (0..1, off by default). Clipped highlights under a warm AWB gain
+  no longer come out pink (measured on the 2026-12-27 window photo: bright
+  R/G 1.08 -> 1.00, B/G 0.98 -> 0.99).
+- `raw10color -D 2` Malvar-He-Cutler demosaic, now the full-resolution default.
+
 ## [2.29.0] - 2026-12-25
 
 ### Changed

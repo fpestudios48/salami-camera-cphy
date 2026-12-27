@@ -24,6 +24,10 @@
  *             raw10jpg): kr=mg/mr, kb=mg/mb. Se adapta a la luz de cada toma.
  *   --tinte R,B  multiplica las ganancias kr y kb (compensacion de tinte fija,
  *             calibrada contra OOS; default 1,1).
+ *   --hdesat K  desatura hacia la luma las altas luces cuyo maximo de canal supera K
+ *             (0..1, sobre la salida gamma; default 0 = apagado). Con K=0.78 las
+ *             luces recortadas del sensor salen BLANCAS en vez de rosadas por la
+ *             ganancia de rojo del AWB (medido 2026-12-27: cielo R/G 1,08 -> 1,00).
  *   -m m0,..,m8  matriz de color fila a fila (default: identidad)
  *   -D 0|1|2  solo con bloque 1: 0 = bilineal, 1 = diferencias de color,
  *             2 = Malvar-He-Cutler (bilineal corregido por gradiente, default)
@@ -294,7 +298,7 @@ static int cmpf_p(const void *a, const void *b) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [bloque] [-b N] [-w N] [-g X] [-s X] [-k R,G,B | --gris-mundo] [--tinte R,B] [-m 9 numeros] [-D 0|1|2] [-q] [-r N]\n               [-F flat.raw] [-L rejilla.txt | --grid-color rejilla3.txt] [--save-grid f] [--save-grid-color f]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [bloque] [-b N] [-w N] [-g X] [-s X] [-k R,G,B | --gris-mundo] [--tinte R,B] [--hdesat K] [-m 9 numeros] [-D 0|1|2] [-q] [-r N]\n               [-F flat.raw] [-L rejilla.txt | --grid-color rejilla3.txt] [--save-grid f] [--save-grid-color f]\n", argv[0]); return 2; }
     int W = 4096, H = 3072, B = 2;
     if (argc > 3 && argv[3][0] != '-') W = atoi(argv[3]);
     if (argc > 4 && argv[4][0] != '-') H = atoi(argv[4]);
@@ -305,7 +309,7 @@ int main(int argc, char **argv) {
      * plano 3,50 -> 2,60 (-26 %), tiempo 3,70 -> 3,68 s y Laplaciano de luma 1,71 -> 1,73.
      * -r N lo fuerza. Detalle: RE/CAMARA-FULLRES-LSC-EN-MOVIL-2026-12-10.md seccion 8. */
     int cdenoise = 0; int crad = ((W / (B > 0 ? B : 1)) >= 3000) ? 2 : 1;
-    int denoise = 0; double scurve = 0.0;
+    int denoise = 0; double scurve = 0.0; double hdesat = 0.0;
     double kR = 0, kG = 1, kB = 0; int kfijo = 0; int awb_gris = 0;
     double tR = 1.0, tB = 1.0;
     double M[9] = {1,0,0, 0,1,0, 0,0,1}; int quiet = 0;
@@ -322,6 +326,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-r") && i + 1 < argc) { crad = atoi(argv[++i]); if (crad < 1) crad = 1; if (crad > 4) crad = 4; }
         else if (!strcmp(argv[i], "-D") && i + 1 < argc) demo_mode = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-S") && i + 1 < argc) scurve = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--hdesat") && i + 1 < argc) hdesat = atof(argv[++i]);
         else if (!strcmp(argv[i], "-k") && i + 1 < argc) { if (sscanf(argv[++i], "%lf,%lf,%lf", &kR, &kG, &kB) == 3) kfijo = 1; }
         else if (!strcmp(argv[i], "--gris-mundo")) awb_gris = 1;
         else if (!strcmp(argv[i], "--tinte") && i + 1 < argc) { double a, b; if (sscanf(argv[++i], "%lf,%lf", &a, &b) == 2 && a > 0 && b > 0) { tR = a; tB = b; } }
@@ -671,9 +676,23 @@ int main(int argc, char **argv) {
             double ot = pow(t, e), og = pow(tg, e), ob = pow(tb, e);
             if (scurve > 0) {
                 double st = ot * ot * (3 - 2 * ot), sg = og * og * (3 - 2 * og), sb = ob * ob * (3 - 2 * ob);
-                ot = ot * (1 - scurve) + st * scurve;
-                og = og * (1 - scurve) + sg * scurve;
-                ob = ob * (1 - scurve) + sb * scurve;
+            ot = ot * (1 - scurve) + st * scurve;
+            og = og * (1 - scurve) + sg * scurve;
+            ob = ob * (1 - scurve) + sb * scurve;
+        }
+            if (hdesat > 0) {
+                /* Altas luces: al acercarse al maximo del canal, el color converge a la
+                 * luma. Sin esto el cielo recortado sale rosado: R tiene ganancia 2,79
+                 * por el tinte y recorta mucho antes que G y B (que se quedan en ~230). */
+                double yl = 0.299 * ot + 0.587 * og + 0.114 * ob;
+                double mx = ot; if (og > mx) mx = og; if (ob > mx) mx = ob;
+                double f = (mx - hdesat) / (1.0 - hdesat);
+                if (f > 0) {
+                    if (f > 1) f = 1;
+                    ot += f * (yl - ot);
+                    og += f * (yl - og);
+                    ob += f * (yl - ob);
+                }
             }
             dst[x * 3 + 0] = (unsigned char)(ob * 255.0 + 0.5);
             dst[x * 3 + 1] = (unsigned char)(og * 255.0 + 0.5);

@@ -80,6 +80,11 @@ grep -q 'gris-mundo' "$TMP/color2.log" || { echo "raw10color sin AWB gris-mundo"
 grep -q 'tinte=1.50,0.90' "$TMP/color2.log" || { echo "raw10color sin tinte"; exit 1; }
 echo "  ok"
 
+echo "== raw10color --hdesat"
+"$TMP/raw10color" "$RAW" "$TMP/color3.bmp" $W $H 2 --hdesat 0.8 2>"$TMP/color3.log"
+[ "$(head -c 2 "$TMP/color3.bmp")" = "BM" ] || { echo "raw10color hdesat BMP invalido"; exit 1; }
+echo "  ok"
+
 echo "== camquality"
 dd if=/dev/zero of="$TMP/full.raw" bs=1024 count=15360 2>/dev/null
 "$TMP/camquality" -f "$TMP/full.raw" > "$TMP/camquality.out" 2>/dev/null
