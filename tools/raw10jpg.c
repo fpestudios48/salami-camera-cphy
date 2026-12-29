@@ -56,6 +56,10 @@ int main(int argc, char **argv) {
         else { fprintf(stderr, "opcion desconocida: %s\n", argv[a]); return 2; }
     }
     if (black < 0) black = 0;
+    if (W <= 0 || H <= 0 || (W & 1) || (H & 1)) {
+        fprintf(stderr, "W y H deben ser positivos y pares (recibi %dx%d)\n", W, H);
+        return 2;
+    }
     if (ROT != 0 && ROT != 90 && ROT != -90 && ROT != 180) {
         fprintf(stderr, "rotacion no soportada: %d (0, 90, -90, 180)\n", ROT);
         return 2;
@@ -63,6 +67,12 @@ int main(int argc, char **argv) {
     double pkr = 1.0, pkg = 1.0, pkb = 1.0;
     int con_perfil = leer_perfil(&pkr, &pkg, &pkb);
     if (!con_perfil) black = 0;  /* sin perfil, comportamiento historico */
+    /* La luma que usa el tono (n, segunda pasada) es DESPUES de WB. Con perfil
+     * las ganancias ya se conocen aqui: medir los percentiles en la misma escala.
+     * Sin perfil se conserva el camino historico (ganancias gris-mundo al final). */
+    double gkr = con_perfil ? pkr : 1.0;
+    double gkg = con_perfil ? pkg : 1.0;
+    double gkb = con_perfil ? pkb : 1.0;
     uint8_t *buf; size_t bufsz;
     if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
     if (bufsz < (size_t)W * H * 10 / 8) { fprintf(stderr, "raw corto\n"); return 1; }
@@ -89,7 +99,7 @@ int main(int argc, char **argv) {
             float rr = nr ? r / nr : 0, gg = ng ? g / ng : 0, bb = nb ? b / nb : 0;
             sr += rr; sg += gg; sb += bb;
             size_t idx = (size_t)(by / 2) * OW + bx / 2;
-            lum[idx] = (rr + gg + bb) / 3.0f;
+            lum[idx] = (float)((rr * gkr + gg * gkg + bb * gkb) / 3.0);
             npix++;
         }
     }

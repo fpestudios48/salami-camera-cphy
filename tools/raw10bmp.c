@@ -52,6 +52,10 @@ int main(int argc, char **argv) {
     if (bufsz < esperado) { fprintf(stderr, "tamano %zu < %zu\n", bufsz, esperado); return 1; }
 
     int OW = W / B, OH = H / B;
+    if (OW <= 0 || OH <= 0) {
+        fprintf(stderr, "bloque %d no cabe en %dx%d\n", B, W, H);
+        return 2;
+    }
     size_t npix = (size_t)OW * OH;
     float *R = malloc(npix * sizeof(float));
     float *G = malloc(npix * sizeof(float));
@@ -62,10 +66,12 @@ int main(int argc, char **argv) {
     long *hb = calloc(NBIN, sizeof(long));
     if (!hr || !hg || !hb) return 1;
 
-    size_t idx = 0;
     uint16_t px[4];
-    for (int by = 0; by < H; by += B) {
-        for (int bx = 0; bx < W; bx += B) {
+    for (int oy = 0; oy < OH; oy++) {
+        int by = oy * B;
+        for (int ox = 0; ox < OW; ox++) {
+            int bx = ox * B;
+            size_t idx = (size_t)oy * OW + ox;
             double sr = 0, sg = 0, sb = 0; int nr = 0, ng = 0, nb = 0;
             for (int y = by; y < by + B; y++) {
                 for (int x = bx; x < bx + B; x++) {
@@ -83,7 +89,6 @@ int main(int argc, char **argv) {
             float g = ng ? (float)(sg / ng) : 0.0f;
             float b = nb ? (float)(sb / nb) : 0.0f;
             R[idx] = r; G[idx] = g; Bl[idx] = b;
-            idx++;
         }
     }
     /* pedestal: percentil 0.1 de los tres canales juntos */

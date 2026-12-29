@@ -356,6 +356,10 @@ int main(int argc, char **argv) {
     if (bufsz < esperado) { fprintf(stderr, "tamano %zu < %zu\n", bufsz, esperado); return 1; }
     int full = (B == 1);
     int OW = full ? W : W / B, OH = full ? H : H / B;
+    if (OW <= 0 || OH <= 0) {
+        fprintf(stderr, "bloque %d no cabe en %dx%d\n", B, W, H);
+        return 2;
+    }
     size_t npix = (size_t)OW * OH;
     float *R = malloc(npix * sizeof(float)), *G = malloc(npix * sizeof(float)), *Bl = malloc(npix * sizeof(float));
     if (!R || !G || !Bl) return 1;
@@ -374,9 +378,14 @@ int main(int argc, char **argv) {
         if (!quiet) fprintf(stderr, "demosaico: %s %dx%d\n", demo_mode == 2 ? "malvar" : demo_mode ? "diferencias de color" : "bilineal", OW, OH);
     } else {
     /* 1) demosaico por bloques + resta de negro */
-    size_t idx = 0;
-    for (int by = 0; by < H; by += B) {
-        for (int bx = 0; bx < W; bx += B) {
+    /* Iterar la rejilla de SALIDA (OW x OH), no por < W/H: con W/H no
+     * divisibles por B se escribian ceil(W/B)*ceil(H/B) elementos en un array
+     * de floor(W/B)*floor(H/B) (heap overflow; ASan 10x10 B=4). */
+    for (int oy = 0; oy < OH; oy++) {
+        int by = oy * B;
+        for (int ox = 0; ox < OW; ox++) {
+            int bx = ox * B;
+            size_t idx = (size_t)oy * OW + ox;
             double sr = 0, sg = 0, sb = 0; int nr = 0, ng = 0, nb = 0;
             for (int y = by; y < by + B; y++) for (int x = bx; x < bx + B; x++) {
                 size_t p = (size_t)y * W + x;
@@ -387,7 +396,6 @@ int main(int argc, char **argv) {
             }
             double r = nr ? sr / nr - black : 0, g = ng ? sg / ng - black : 0, b = nb ? sb / nb - black : 0;
             R[idx] = (float)(r > 0 ? r : 0); G[idx] = (float)(g > 0 ? g : 0); Bl[idx] = (float)(b > 0 ? b : 0);
-            idx++;
         }
     }
     }
@@ -409,8 +417,9 @@ int main(int argc, char **argv) {
             free(b2);
             continue;
         }
-        size_t idx2 = 0;
-        for (int by = 0; by < H; by += B) for (int bx = 0; bx < W; bx += B) {
+        for (int oy = 0; oy < OH; oy++) for (int ox = 0; ox < OW; ox++) {
+            int by = oy * B, bx = ox * B;
+            size_t idx2 = (size_t)oy * OW + ox;
             double sr = 0, sg = 0, sb = 0; int nr = 0, ng = 0, nb = 0;
             for (int y = by; y < by + B; y++) for (int x = bx; x < bx + B; x++) {
                 size_t pp = (size_t)y * W + x;
@@ -419,15 +428,12 @@ int main(int argc, char **argv) {
                 int v = px2[pp % 4]; int canal = r10_canal(y, x);
                 if (canal == 0) { sr += v; nr++; } else if (canal == 2) { sb += v; nb++; } else { sg += v; ng++; }
             }
-            if (idx2 < npix) {
-                /* OJO: hay que restar el negro tambien aqui; si no, cada toma extra suma su pedestal
-                 * (64 counts) y el promedio sale lavado (medido 2026-12-10: media 134 vs 33). */
-                double r2 = (nr ? sr / nr : 0) - black, g2 = (ng ? sg / ng : 0) - black, b2 = (nb ? sb / nb : 0) - black;
-                R[idx2] += (float)(r2 > 0 ? r2 : 0);
-                G[idx2] += (float)(g2 > 0 ? g2 : 0);
-                Bl[idx2] += (float)(b2 > 0 ? b2 : 0);
-            }
-            idx2++;
+            /* OJO: hay que restar el negro tambien aqui; si no, cada toma extra suma su pedestal
+             * (64 counts) y el promedio sale lavado (medido 2026-12-10: media 134 vs 33). */
+            double r2 = (nr ? sr / nr : 0) - black, g2 = (ng ? sg / ng : 0) - black, b2 = (nb ? sb / nb : 0) - black;
+            R[idx2] += (float)(r2 > 0 ? r2 : 0);
+            G[idx2] += (float)(g2 > 0 ? g2 : 0);
+            Bl[idx2] += (float)(b2 > 0 ? b2 : 0);
         }
         free(b2);
     }

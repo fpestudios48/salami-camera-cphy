@@ -20,6 +20,14 @@ int main(int argc, char **argv) {
     const char *out = argv[3];
     size_t size = argc > 4 ? (size_t)strtoul(argv[4], NULL, 0) : 16384;
     int chunk = argc > 5 ? atoi(argv[5]) : 8;
+    /* rb[64] es fijo y la EEPROM se direcciona con 16 bits: chunk>64 desborda
+     * la pila al leer; chunk<=0 desborda buf en memset/memcpy y off no avanza. */
+    if (chunk < 1 || chunk > 64) {
+        fprintf(stderr, "chunk fuera de rango (1..64)\n"); return 2;
+    }
+    if (size > 65536) {
+        fprintf(stderr, "tamano > 64 KiB (direccion de 16 bits)\n"); return 2;
+    }
     int fd = open(dev, O_RDWR);
     if (fd < 0) { perror(dev); return 1; }
     if (ioctl(fd, I2C_SLAVE, addr) < 0) { perror("I2C_SLAVE"); return 1; }

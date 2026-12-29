@@ -8,8 +8,15 @@
 # Uso: ./test-herramientas.sh [directorio-trabajo]
 set -eu
 DIR=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
-TMP=${1:-$(mktemp -d)}
-trap 'rm -rf "$TMP"' EXIT
+if [ "$#" -ge 1 ]; then
+    TMP=$1
+    mkdir -p "$TMP"
+    LIMPIAR=0
+else
+    TMP=$(mktemp -d)
+    LIMPIAR=1
+fi
+trap 'if [ "$LIMPIAR" = 1 ]; then rm -rf "$TMP"; fi' EXIT
 W=64; H=48
 CC=${CC:-cc}
 for t in raw10dng raw10bmp raw10pipe raw10color camquality bmp-thumb; do
