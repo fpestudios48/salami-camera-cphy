@@ -26,10 +26,13 @@ def unpack_raw10(data, W, H):
     px[:, 3] = (b[:, 3] << 2) | (b[:, 4] & 3)
     return px.reshape(H, W)
 
-def as_shot_neutral(img):
-    # medias por canal Bayer RGGB (fila 0: R G, fila 1: G B) en zona central
+def as_shot_neutral(img, black=0):
+    # medias por canal Bayer RGGB (fila 0: R G, fila 1: G B) en zona central.
+    # Restar el pedestal: si no, las ganancias se diluyen (senal 100/100/50 con
+    # negro 64 da 164/164/114 -> 1,00/1,00/1,44 en vez de 1,00/1,00/2,00).
     h, w = img.shape
     c = img[h//4:3*h//4, w//4:3*w//4].astype(np.float64)
+    c = np.clip(c - black, 0, None)
     r = c[0::2, 0::2].mean(); g = c[0::2, 1::2].mean()
     b = c[1::2, 1::2].mean()
     if g <= 1: g = 1.0
@@ -101,10 +104,17 @@ def main():
     W = int(sys.argv[3]) if len(sys.argv) > 3 else 4096
     H = int(sys.argv[4]) if len(sys.argv) > 4 else 3072
     black = int(sys.argv[5]) if len(sys.argv) > 5 else 64
+    if W < 4 or H < 4 or W > 16384 or H > 16384 or (W * H) % 4 != 0:
+        print('raw10dng: dimensiones invalidas', file=sys.stderr)
+        return 2
     data = open(inp, 'rb').read()
+    need = (W * H // 4) * 5
+    if len(data) < need:
+        print('raw10dng: RAW corto', file=sys.stderr)
+        return 2
     img = unpack_raw10(data, W, H)
     white = 1023
-    n = as_shot_neutral(img)
+    n = as_shot_neutral(img, black)
     print(f'AsShotNeutral {n.round(3)}')
     raw16 = img.astype('<u2').tobytes()
     meta = Tiff()
