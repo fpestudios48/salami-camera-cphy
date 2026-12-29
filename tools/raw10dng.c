@@ -53,25 +53,37 @@ int main(int argc, char **argv) {
     int W = argc > 3 ? atoi(argv[3]) : 4096;
     int H = argc > 4 ? atoi(argv[4]) : 3072;
     int black = argc > 5 ? atoi(argv[5]) : 64;
+    if (W < 4 || H < 4 || W > 16384 || H > 16384) {
+        fprintf(stderr, "DNG: dimensiones invalidas (4..16384)\n");
+        return 2;
+    }
     uint8_t *buf; size_t sz;
     if (r10_read(argv[1], &buf, &sz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
     if (sz < (size_t)W * H * 10 / 8) { fprintf(stderr, "RAW corto\n"); return 1; }
-    uint16_t *raw = malloc((size_t)W * H * 2);
-    if (!raw) return 1;
+    uint16_t *raw = calloc((size_t)W * H, 2);
+    if (!raw) { free(buf); return 1; }
     uint16_t px[4];
     for (size_t i = 0; i < (size_t)W * H / 4; i++) {
         r10_unpack(buf, sz, i, px);
         for (int k = 0; k < 4; k++) raw[i * 4 + k] = px[k];
     }
     free(buf);
-    /* AsShotNeutral: medias Bayer en la zona central (RGGB) */
+    /* AsShotNeutral: medias Bayer en la zona central (RGGB). Restar el pedestal:
+     * si no, las ganancias se diluyen (senal 100/100/50 con negro 64 da
+     * 164/164/114 -> 1,00/1,00/1,44 en vez de 1,00/1,00/2,00). */
     double sr = 0, sg = 0, sb = 0; long nr = 0, ng = 0, nb = 0;
     for (int y = H / 4; y < 3 * H / 4; y++) {
         for (int x = W / 4; x < 3 * W / 4; x++) {
-            uint16_t v = raw[(size_t)y * W + x];
+            double v = (double)raw[(size_t)y * W + x] - black;
+            if (v < 0) v = 0;
             int er = !(y & 1) && !(x & 1), eb = (y & 1) && (x & 1);
             if (er) { sr += v; nr++; } else if (eb) { sb += v; nb++; } else { sg += v; ng++; }
         }
+    }
+    if (!nr || !ng || !nb) {
+        fprintf(stderr, "DNG: imagen demasiado pequena para el neutro\n");
+        free(raw);
+        return 2;
     }
     double mr = sr / nr, mg = sg / ng, mb = sb / nb;
     if (mg < 1) mg = 1;

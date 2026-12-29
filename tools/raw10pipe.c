@@ -171,7 +171,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[a], "--contrast") && a + 1 < argc) contrast = (float)atof(argv[++a]);
         else if (!strcmp(argv[a], "--white") && a + 1 < argc) {
             a++;
-            if (strcmp(argv[a], "auto")) white = (float)atof(argv[a]);
+            if (!strcmp(argv[a], "auto")) white = 0.0f;
+            else white = (float)atof(argv[a]);
         } else if (!strcmp(argv[a], "--stats")) stats = 1;
         else if (!strcmp(argv[a], "--ae")) ae = 1;
         else if (!strcmp(argv[a], "--awb")) awb = 1;
@@ -183,7 +184,12 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[a], "--lsc") && a + 1 < argc) lscfile = argv[++a];
         else if (!strcmp(argv[a], "--cs") && a + 1 < argc) csfile = argv[++a];
     }
-    if (W <= 1 || H <= 1) { fprintf(stderr, "dimensiones invalidas\n"); return 2; }
+    if (W <= 1 || H <= 1 || W > 16384 || H > 16384) { fprintf(stderr, "dimensiones invalidas\n"); return 2; }
+    if (!isfinite(gamma) || gamma <= 0 || !isfinite(contrast) || contrast <= 0 ||
+        !isfinite(white) || (white != 0.0f && white < 1.0f)) {
+        fprintf(stderr, "gamma/contrast/white fuera de rango\n");
+        return 2;
+    }
     uint8_t *buf; size_t bufsz;
     if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
     size_t esperado = (size_t)W * H * 10 / 8;

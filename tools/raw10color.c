@@ -235,7 +235,7 @@ static void demo_full(const uint16_t *P, int W, int H, double black, int mode, i
 static int lsc_desde_raw(const char *path, int W, int H, double black, int verbose) {
     uint8_t *buf; size_t bufsz;
     if (r10_read((char *)path, &buf, &bufsz)) return -1;
-    if (bufsz < (size_t)W * H * 10 / 8) return -1;
+    if (bufsz < (size_t)W * H * 10 / 8) { free(buf); return -1; }
     static double sum[3][LSC_ROWS][LSC_COLS];
     static long cnt[3][LSC_ROWS][LSC_COLS];
     memset(sum, 0, sizeof sum); memset(cnt, 0, sizeof cnt);
@@ -349,7 +349,13 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-a") && i + 1 < argc && nextra < 3) extra[nextra++] = argv[++i];
         else if (!strcmp(argv[i], "-q")) quiet = 1;
     }
-    if (W <= 0 || H <= 0 || B <= 0 || gamma <= 0) return 2;
+    if (W <= 0 || H <= 0 || B <= 0 || W > 16384 || H > 16384 || B > 4096) return 2;
+    if (!isfinite(gamma) || gamma <= 0 || !isfinite(black) || !isfinite(white) ||
+        !isfinite(sat) || !isfinite(scurve) || !isfinite(hdesat) ||
+        hdesat < 0 || hdesat >= 1 || csombra < 0 || csombra > 4096) {
+        fprintf(stderr, "parametros fuera de rango\n");
+        return 2;
+    }
     uint8_t *buf; size_t bufsz;
     if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
     size_t esperado = (size_t)W * H * 10 / 8;
@@ -402,9 +408,9 @@ int main(int argc, char **argv) {
     /* 1d) promedio temporal (ruido de noche): cada RAW extra se suma al principal. Con 3 tomas el
      * ruido aleatorio baja ~1/sqrt(3), que es lo que hace falta cuando sube el VTS (2026-12-10). */
     for (int e = 0; e < nextra; e++) {
-        uint8_t *b2; size_t s2;
+        uint8_t *b2 = NULL; size_t s2 = 0;
         if (r10_read((char *)extra[e], &b2, &s2) || s2 < (size_t)W * H * 10 / 8) {
-            fprintf(stderr, "extra: no puedo leer %s\n", extra[e]); continue;
+            fprintf(stderr, "extra: no puedo leer %s\n", extra[e]); free(b2); continue;
         }
         uint16_t px2[4];
         if (full) {
@@ -541,7 +547,7 @@ int main(int argc, char **argv) {
                  * manchas verdes/magentas. Se funde (R-G,B-G) con una media ponderada por
                  * una mascara de sombra (media por teselas, interpolada bilineal). La media
                  * es ponderada por la mascara: un blanco al lado no mete color en la sombra. */
-                int tw = (OW + csombra - 1) / csombra, th = (OH + csombra - 1) / csombra;
+                int tw = (OW - 1) / csombra + 1, th = (OH - 1) / csombra + 1;
                 double *st1 = calloc((size_t)tw * th, sizeof(double));
                 double *st2 = calloc((size_t)tw * th, sizeof(double));
                 double *std = calloc((size_t)tw * th, sizeof(double));
@@ -780,6 +786,6 @@ int main(int argc, char **argv) {
     uint16_t bpp = 24; memcpy(hdr + 28, &bpp, 2);
     memcpy(hdr + 34, &imgsz, 4);
     fwrite(hdr, 1, 54, f); fwrite(pix, 1, imgsz, f); fclose(f);
-    free(raw); free(R); free(G); free(Bl); free(pix);
+    free(buf); free(raw); free(R); free(G); free(Bl); free(pix);
     return 0;
 }

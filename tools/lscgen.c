@@ -20,11 +20,16 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[a], "--cols") && a+1 < argc) cols = atoi(argv[++a]);
         else if (!strcmp(argv[a], "--rows") && a+1 < argc) rows = atoi(argv[++a]);
     }
+    if (W <= 0 || H <= 0 || W > 16384 || H > 16384 || cols < 1 || rows < 1 || cols > 512 || rows > 512) {
+        fprintf(stderr, "lscgen: dimensiones o rejilla fuera de rango\n");
+        return 2;
+    }
     uint8_t *buf; size_t bufsz;
     if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
-    if (bufsz < (size_t)W*H*10/8) { fprintf(stderr, "raw demasiado pequeno\n"); return 1; }
+    if (bufsz < (size_t)W*H*10/8) { fprintf(stderr, "raw demasiado pequeno\n"); free(buf); return 1; }
     double *sum = calloc((size_t)cols*rows*4, sizeof(double));
     long *cnt = calloc((size_t)cols*rows*4, sizeof(long));
+    if (!sum || !cnt) { free(buf); free(sum); free(cnt); return 1; }
     for (int y = 0; y < H; y++) {
         for (int x = 0; x < W; x++) {
             size_t p = (size_t)y*W + x;
