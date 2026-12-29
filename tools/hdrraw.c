@@ -81,20 +81,20 @@ static int negro_auto(const uint8_t *buf, size_t bufsz) {
 static void box_blur(const float *in, float *out, float *tmp, int radio) {
     for (int y = 0; y < H; y++) {
         double suma = 0; int cnt = 0;
+        for (int i = 0; i < radio && i < W; i++) { suma += in[(size_t)y*W + i]; cnt++; }
         for (int x = 0; x < W; x++) {
-            suma += in[(size_t)y*W + x]; cnt++;
             int xr = x + radio; if (xr < W) { suma += in[(size_t)y*W + xr]; cnt++; }
-            int xl = x - radio - 1; if (xl >= 0) { suma -= in[(size_t)y*W + xl]; cnt--; }
             tmp[(size_t)y*W + x] = (float)(suma / cnt);
+            int xl = x - radio; if (xl >= 0) { suma -= in[(size_t)y*W + xl]; cnt--; }
         }
     }
     for (int x = 0; x < W; x++) {
         double suma = 0; int cnt = 0;
+        for (int i = 0; i < radio && i < H; i++) { suma += tmp[(size_t)i*W + x]; cnt++; }
         for (int y = 0; y < H; y++) {
-            suma += tmp[(size_t)y*W + x]; cnt++;
             int yr = y + radio; if (yr < H) { suma += tmp[(size_t)yr*W + x]; cnt++; }
-            int yl = y - radio - 1; if (yl >= 0) { suma -= tmp[(size_t)yl*W + x]; cnt--; }
             out[(size_t)y*W + x] = (float)(suma / cnt);
+            int yl = y - radio; if (yl >= 0) { suma -= tmp[(size_t)yl*W + x]; cnt--; }
         }
     }
 }
@@ -189,7 +189,6 @@ int main(int argc, char **argv) {
         }
         free(R); free(G); free(B);
     }
-    free(fbR); free(fbG); free(fbB);
     /* Relleno de huecos: media 3x3 de radiancias validas. */
     for (size_t k = 0; k < npix; k++) if (wsum[k] > 0) { accR[k]/=wsum[k]; accG[k]/=wsum[k]; accB[k]/=wsum[k]; }
     for (int y = 1; y < H-1; y++) {
@@ -204,6 +203,12 @@ int main(int argc, char **argv) {
             if (n) { accR[k]=(float)(sr/n); accG[k]=(float)(sg/n); accB[k]=(float)(sb/n); }
         }
     }
+    /* Huecos que el relleno 3x3 no alcanza (bordes) o sin ningun vecino valido:
+     * usar la primera lectura como relleno en vez de dejarlos a negro. */
+    for (size_t k = 0; k < npix; k++) if (wsum[k] == 0.0f) {
+        accR[k] = fbR[k]; accG[k] = fbG[k]; accB[k] = fbB[k];
+    }
+    free(fbR); free(fbG); free(fbB);
     /* WB y CCM sobre radiancia. */
     for (size_t k = 0; k < npix; k++) {
         float r = accR[k]*wr, g = accG[k]*wg, b = accB[k]*wb;

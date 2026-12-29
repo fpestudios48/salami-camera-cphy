@@ -177,6 +177,8 @@ static int video_setup(void)
 	return 0;
 }
 
+static int g_idx = -1;
+
 static int grab(uint8_t **out)
 {
 	struct v4l2_buffer b; struct v4l2_plane planes[1];
@@ -188,11 +190,24 @@ static int grab(uint8_t **out)
 			if (errno == EAGAIN) { usleep(20000); continue; }
 			perror("DQBUF"); return -1;
 		}
-		*out = bufs[b.index];
-		if (ioctl(vfd, VIDIOC_QBUF, &b) < 0) { perror("QBUF2"); return -1; }
+		g_idx = b.index;
+		*out = bufs[g_idx];
 		return 0;
 	}
 	return -1;
+}
+
+/* Reencola DESPUES de leer: con QBUF antes, el DMA puede sobrescribir el frame
+ * mientras se calculan hash/estadisticas o se guarda con -o. */
+static void release_buf(void)
+{
+	if (g_idx < 0) return;
+	struct v4l2_buffer b; struct v4l2_plane planes[1];
+	memset(&b, 0, sizeof b); memset(planes, 0, sizeof planes);
+	b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE; b.memory = V4L2_MEMORY_MMAP;
+	b.index = g_idx; b.m.planes = planes; b.length = 1;
+	if (ioctl(vfd, VIDIOC_QBUF, &b) < 0) perror("QBUF2");
+	g_idx = -1;
 }
 
 static int s_ctrl(int id, int v)
@@ -268,14 +283,17 @@ int main(int argc, char **argv)
 	if (!pre) apply_controls(exp, gain, vblank, "post-STREAMON");
 	if (settle > 0) sleep(settle);
 	uint8_t *frame = NULL;
-	for (int i = 0; i < discard; i++)
+	for (int i = 0; i < discard; i++) {
 		if (grab(&frame) < 0) { fprintf(stderr, "sin frame (descarte)\n"); return 3; }
+		release_buf();
+	}
 	for (int i = 0; i < n; i++) {
 		if (grab(&frame) < 0) { fprintf(stderr, "sin frame\n"); return 3; }
 		char name[64];
 		snprintf(name, sizeof name, "f=%d", i);
 		line(name, frame, fnv1a(frame, fsize), rx, ry, rw, rh);
 		fflush(stdout);
+		if (i != n - 1) release_buf();   /* el ultimo se conserva para -o */
 	}
 	if (dir && frame) {
 		char path[512];
@@ -283,6 +301,7 @@ int main(int argc, char **argv)
 		FILE *f = fopen(path, "wb");
 		if (f) { fwrite(frame, 1, fsize, f); fclose(f); printf("guardado %s\n", path); }
 	}
+	release_buf();
 	enum v4l2_buf_type t = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
 	ioctl(vfd, VIDIOC_STREAMOFF, &t);
 	close(vfd); close(sfd);

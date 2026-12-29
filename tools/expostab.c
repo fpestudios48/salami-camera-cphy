@@ -81,6 +81,7 @@ static int video_setup(void) {
     if (ioctl(vfd, VIDIOC_STREAMON, &t) < 0) { perror("STREAMON"); return -1; }
     return 0;
 }
+static int g_idx = -1;
 static uint8_t *grab(void) {
     struct v4l2_buffer b; struct v4l2_plane planes[1];
     for (int i = 0; i < 60; i++) {
@@ -88,11 +89,19 @@ static uint8_t *grab(void) {
         b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE; b.memory = V4L2_MEMORY_MMAP;
         b.m.planes = planes; b.length = 1;
         if (ioctl(vfd, VIDIOC_DQBUF, &b) < 0) { if (errno == EAGAIN) { usleep(10000); continue; } return NULL; }
-        uint8_t *f = bufs[b.index];
-        if (ioctl(vfd, VIDIOC_QBUF, &b) < 0) return NULL;
-        return f;
+        g_idx = b.index;
+        return bufs[g_idx];
     }
     return NULL;
+}
+static void release_buf(void) {
+    if (g_idx < 0) return;
+    struct v4l2_buffer b; struct v4l2_plane planes[1];
+    memset(&b, 0, sizeof b); memset(planes, 0, sizeof planes);
+    b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE; b.memory = V4L2_MEMORY_MMAP;
+    b.index = g_idx; b.m.planes = planes; b.length = 1;
+    if (ioctl(vfd, VIDIOC_QBUF, &b) < 0) perror("QBUF2");
+    g_idx = -1;
 }
 static uint16_t px10(const uint8_t *row, int x) {
     size_t bit = (size_t)x*10, byte = bit>>3;
@@ -132,18 +141,23 @@ int main(int argc, char **argv) {
         i2c_wr16(0x313a, 0x0000);
         fprintf(stderr, "regs HDR 0x0224/0x313a a cero\n");
     }
-    set_ctrl(V4L2_CID_GAIN, gain);
-    if (vblank > 0) set_ctrl(0x009e0901, vblank);
+    if (set_ctrl(V4L2_CID_ANALOGUE_GAIN, gain) < 0) fprintf(stderr, "aviso: ganancia no aplicada\n");
+    if (vblank > 0 && set_ctrl(V4L2_CID_VBLANK, vblank) < 0) fprintf(stderr, "aviso: vblank no aplicado\n");
     for (int i = 0; i < nexp; i++) {
         uint8_t *frame = NULL; char path[128];
-        set_ctrl(V4L2_CID_EXPOSURE, exposures[i]);
+        if (set_ctrl(V4L2_CID_EXPOSURE, exposures[i]) < 0)
+            fprintf(stderr, "exposicion %d fallo\n", exposures[i]);
         usleep(settle*1000);
-        for (int k = 0; k < nframes; k++) { uint8_t *f = grab(); if (f) frame = f; }
+        for (int k = 0; k < nframes; k++) {
+            if (frame) release_buf();
+            frame = grab();
+        }
         if (!frame) { printf("%d sin frame\n", exposures[i]); continue; }
         printf("exposicion=%d media=%.1f\n", exposures[i], frame_mean(frame));
         snprintf(path, sizeof path, "/tmp/stab-%d.raw", exposures[i]);
         FILE *o = fopen(path, "wb");
         if (o) { fwrite(frame, 1, fsize, o); fclose(o); }
+        release_buf();
     }
     enum v4l2_buf_type t = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
     ioctl(vfd, VIDIOC_STREAMOFF, &t);

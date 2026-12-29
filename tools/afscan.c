@@ -106,6 +106,8 @@ static int video_setup(void) {
     return 0;
 }
 
+static int g_idx = -1;
+
 static int grab(uint8_t **out) {
     struct v4l2_buffer b;
     for (int i = 0; i < 20; i++) {
@@ -115,11 +117,21 @@ static int grab(uint8_t **out) {
             if (errno == EAGAIN) { usleep(10000); continue; }
             perror("DQBUF"); return -1;
         }
-        *out = bufs[b.index];
-        if (ioctl(vfd, VIDIOC_QBUF, &b) < 0) { perror("QBUF2"); return -1; }
+        g_idx = b.index;
+        *out = bufs[g_idx];
         return 0;
     }
     return -1;
+}
+
+static void release_buf(void) {
+    if (g_idx < 0) return;
+    struct v4l2_buffer b; struct v4l2_plane planes[1];
+    memset(&b, 0, sizeof b); memset(planes, 0, sizeof planes);
+    b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE; b.memory = V4L2_MEMORY_MMAP;
+    b.index = g_idx; b.m.planes = planes; b.length = 1;
+    if (ioctl(vfd, VIDIOC_QBUF, &b) < 0) perror("QBUF2");
+    g_idx = -1;
 }
 
 int main(int argc, char **argv) {
@@ -148,6 +160,7 @@ int main(int argc, char **argv) {
         set_focus(p);
         usleep(80000);
         if (grab(&frame) < 0) continue;
+        release_buf();
         if (grab(&frame) < 0) continue;
         double v = sharpness(frame);
         printf("pos=0x%02x lapvar=%.2f\n", p, v);
@@ -158,6 +171,7 @@ int main(int argc, char **argv) {
             if (pf) { fwrite(frame, 1, fsize, pf); fclose(pf); }
         }
         if (v > bestv) { bestv = v; best = p; }
+        release_buf();
     }
     if (best >= 0) {
         uint8_t *frame;
@@ -166,6 +180,7 @@ int main(int argc, char **argv) {
         if (grab(&frame) == 0) {
             FILE *f = fopen(out, "wb");
             if (f) { fwrite(frame, 1, fsize, f); fclose(f); }
+            release_buf();
         }
         printf("mejor=0x%02x lapvar=%.2f salida=%s\n", best, bestv, out);
     } else printf("sin muestras\n");

@@ -193,8 +193,8 @@ int main(int argc, char **argv) {
     /* activar VCM (standby off) y fijar foco antes de exponer */
     i2c_wr(0x02, 0x00);
     if (focus >= 0) i2c_wr(0x00, (uint8_t)focus);
-    set_ctrl(V4L2_CID_GAIN, gain);
-    if (vblank > 0) set_ctrl(0x009e0901, vblank);
+    if (set_ctrl(V4L2_CID_ANALOGUE_GAIN, gain) < 0) fprintf(stderr, "aviso: ganancia no aplicada\n");
+    if (vblank > 0 && set_ctrl(V4L2_CID_VBLANK, vblank) < 0) fprintf(stderr, "aviso: vblank no aplicado\n");
     for (int i = 0; i < nexp; i++) {
         uint8_t *frame; char path[128];
         if (direct) {
