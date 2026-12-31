@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* raw10avg.c — promedia N frames RAW10 consecutivos del mismo stream. */
+/* raw10avg.c — average N consecutive RAW10 frames from the same stream. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -7,12 +7,12 @@
 #include "raw10.h"
 
 int main(int argc, char **argv) {
-    if (argc < 4) { fprintf(stderr, "uso: %s in.raw N out.raw\n", argv[0]); return 2; }
+    if (argc < 4) { fprintf(stderr, "usage: %s in.raw N out.raw\n", argv[0]); return 2; }
     int N = atoi(argv[2]); if (N < 1) return 2;
     FILE *f = fopen(argv[1], "rb"); if (!f) { perror("in"); return 1; }
     fseek(f,0,SEEK_END); long sz=ftell(f); fseek(f,0,SEEK_SET);
     const size_t frame = 4096u*3072u*10u/8u;
-    if ((size_t)sz < frame*(size_t)N) { fprintf(stderr,"tamano insuficiente\n"); return 1; }
+    if ((size_t)sz < frame*(size_t)N) { fprintf(stderr,"insufficient size\n"); return 1; }
     unsigned char *in = malloc(frame); unsigned char *out = malloc(frame);
     if (!in || !out) return 1;
     memset(out, 0, frame);

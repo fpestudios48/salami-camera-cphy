@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* bmp-thumb.c - reduce un BMP 24-bit por un factor entero, sin dependencias.
- * Uso: bmp-thumb entrada.bmp salida.bmp [factor]
- * Existe porque la galeria pedia miniaturas a ImageMagick, que en el movil no esta:
- * sin esto pinta los BMP de 9 MB a pelo y la galeria va a tirones (2026-12-10).
+/* bmp-thumb.c - shrink a 24-bit BMP by an integer factor, with no dependencies.
+ * Usage: bmp-thumb input.bmp output.bmp [factor]
+ * Exists because the gallery asked ImageMagick for thumbnails, which is not on
+ * the phone: without this it paints the 9 MB BMPs raw and the gallery stutters
+ * (2026-12-10).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,12 +15,12 @@ static void put32(unsigned char *p, uint32_t v) { p[0] = v & 0xff; p[1] = (v >> 
 static void put16(unsigned char *p, uint16_t v) { p[0] = v & 0xff; p[1] = (v >> 8) & 0xff; }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s entrada.bmp salida.bmp [factor]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: %s input.bmp output.bmp [factor]\n", argv[0]); return 2; }
     int f = argc > 3 ? atoi(argv[3]) : 4;
     if (f < 1) f = 1;
     unsigned char hdr[54];
     int W, H; unsigned char *src;
-    if (cam_leer_bmp24(argv[1], &src, &W, &H, hdr) != 0) { fprintf(stderr, "no es BMP 24-bit valido\n"); return 1; }
+    if (cam_leer_bmp24(argv[1], &src, &W, &H, hdr) != 0) { fprintf(stderr, "not a valid 24-bit BMP\n"); return 1; }
     size_t srcRow = ((size_t)W * 3 + 3) & ~(size_t)3;
     int OW = W / f, OH = H / f;
     if (OW < 1) OW = 1;
@@ -47,7 +48,7 @@ int main(int argc, char **argv) {
         }
     }
     FILE *out = fopen(argv[2], "wb");
-    if (!out) { perror("salida"); return 1; }
+    if (!out) { perror("output"); return 1; }
     unsigned char h[54]; memcpy(h, hdr, 54);
     put32(h + 2, (uint32_t)(54 + dsz));
     put32(h + 18, (uint32_t)OW);

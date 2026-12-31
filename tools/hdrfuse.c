@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* hdrfuse: fusion de exposiciones (Mertens) para imagenes BMP 24-bit del pipeline.
- * Uso: hdrfuse out.bmp in1.bmp in2.bmp [in3.bmp ...]
- * Pesos: contraste (laplaciano), saturacion y buena exposicion (gaussiana en 0.5).
+/* hdrfuse: exposure fusion (Mertens) for 24-bit BMP images from the pipeline.
+ * Usage: hdrfuse out.bmp in1.bmp in2.bmp [in3.bmp ...]
+ * Weights: contrast (Laplacian), saturation and well-exposedness (Gaussian at 0.5).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,19 +32,19 @@ static double peso(img *im, int x, int y) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 4) { fprintf(stderr, "uso: %s out.bmp in1.bmp in2.bmp [in3...]\n", argv[0]); return 2; }
+    if (argc < 4) { fprintf(stderr, "usage: %s out.bmp in1.bmp in2.bmp [in3...]\n", argv[0]); return 2; }
     int n = argc - 2;
     img **ims = calloc(n, sizeof(img*));
     for (int i = 0; i < n; i++) {
         unsigned char *px; int w, h;
         if (cam_leer_bmp24(argv[i+2], &px, &w, &h, NULL) != 0) {
-            fprintf(stderr, "%s: no es BMP 24-bit valido\n", argv[i+2]);
+            fprintf(stderr, "%s: not a valid 24-bit BMP\n", argv[i+2]);
             return 1;
         }
         ims[i] = malloc(sizeof(img));
         if (!ims[i]) return 1;
         ims[i]->w = w; ims[i]->h = h; ims[i]->stride = (w*3+3)&~3; ims[i]->px = px;
-        if (ims[i]->w != ims[0]->w || ims[i]->h != ims[0]->h) { fprintf(stderr, "tamanos distintos\n"); return 1; }
+        if (ims[i]->w != ims[0]->w || ims[i]->h != ims[0]->h) { fprintf(stderr, "different sizes\n"); return 1; }
     }
     int w = ims[0]->w, h = ims[0]->h;
     int stride = (w*3+3)&~3;
@@ -68,6 +68,6 @@ int main(int argc, char **argv) {
         }
     }
     if (cam_escribir_bmp24(argv[1], out, w, h) != 0) { perror("fopen"); return 1; }
-    printf("hdrfuse %dx%d con %d exposiciones -> %s\n", w, h, n, argv[1]);
+    printf("hdrfuse %dx%d with %d exposures -> %s\n", w, h, n, argv[1]);
     return 0;
 }

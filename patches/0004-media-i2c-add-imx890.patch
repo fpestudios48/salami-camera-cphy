@@ -24,9 +24,9 @@
 +
 +
 +/*
-+ * Acceso directo por I2C (sin regmap/v4l2-cci): la ruta regmap provoca un
-+ * cuelgue duro con este sensor en CCI0. Mantiene la misma interfaz que
-+ * cci_read/cci_write para no tocar el resto del driver.
++ * Direct I2C access (no regmap/v4l2-cci): the regmap path causes a hard
++ * hang with this sensor on CCI0. It keeps the same interface as
++ * cci_read/cci_write so the rest of the driver is untouched.
 + */
 +static struct i2c_client *imx890_active_client;
 +
@@ -559,7 +559,7 @@
 +	if (ret)
 +		return ret;
 +
-+	/* pixel_rate coherente con la link frequency seleccionada (10 bpp, 4 lanes) */
++	/* pixel_rate consistent with the selected link frequency (10 bpp, 4 lanes) */
 +	{
 +		u64 lf = imx890_sel_link_freq();
 +		u64 pr = div_u64(lf * 2 * 4, 10);
@@ -633,7 +633,7 @@
 +		break;
 +	case V4L2_CID_LINK_FREQ:
 +	case V4L2_CID_HBLANK:
-+		/* Informativos/read-only: no hay registro que escribir. */
++		/* Informational/read-only: there is no register to write. */
 +		return 0;
 +	case V4L2_CID_EXPOSURE:
 +		/* Set controls only if sensor is in power on state */
@@ -1040,7 +1040,7 @@
 +	} else {
 +		int i;
 +
-+		/* Secuencia del vendor: cada rail con 1 ms de asentamiento. */
++		/* Vendor sequence: each rail with 1 ms of settling. */
 +		for (i = 0; i < ARRAY_SIZE(imx890_supply_names); i++) {
 +			if (!(rail_mask & BIT(i)))
 +				continue;
@@ -1245,7 +1245,7 @@
 +	if (probe_stop == 2)
 +		return -EIO;
 +
-+	/*\n	 * El GDSC de CAMCC es un power-domain del CCI: mantenerlo activo\n	 * antes de encender MCLK2 (el vendor lo modela como cam_clk-supply).\n	 */
++	/*\n	 * The CAMCC GDSC is a CCI power-domain: keep it active\n	 * before enabling MCLK2 (the vendor models it as cam_clk-supply).\n	 */
 +	imx890->cci_dev = client->adapter->dev.parent;
 +	if (imx890->cci_dev) {
 +		ret = pm_runtime_resume_and_get(imx890->cci_dev);

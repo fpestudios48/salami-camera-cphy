@@ -1396,7 +1396,7 @@
 +		 link_freq, data_rate);
 +	csiphy_gen2_write_regs(csiphy, csiphy_common_212_regs,
 +			       ARRAY_SIZE(csiphy_common_212_regs), true, false);
-+	/* DPHY: el vendor no usa las tablas de datarate (son de C-PHY). */
++	/* DPHY: the vendor does not use the datarate tables (they are C-PHY). */
 +	(void)data_rate;
 +	(void)t;
  
@@ -1485,7 +1485,7 @@
 +
  	settle_cnt = csiphy_settle_cnt_calc(link_freq, csiphy->timer_clk_rate);
  
-+	/* H4: reset_enter solo para el PHY2 (principal) */
++	/* H4: reset_enter only for PHY2 (main) */
 +	if (csiphy->camss->res->version == CAMSS_8550 && csiphy->id == 2) {
 +		writel_relaxed(0x1, csiphy->base + 0x1000);
 +		udelay(1);
@@ -1527,7 +1527,7 @@
 -	for (i = 11; i < 22; i++) {
 -		writel_relaxed(0, csiphy->base +
 -			       CSIPHY_3PH_CMN_CSI_COMMON_CTRLn(regs->offset, i));
-+	/* H4: reset_exit solo para el PHY2 (principal) */
++	/* H4: reset_exit only for PHY2 (main) */
 +	if (csiphy->camss->res->version == CAMSS_8550 && csiphy->id == 2) {
 +		writel_relaxed(0x2, csiphy->base + 0x1000);
 +		udelay(4);
@@ -1549,7 +1549,7 @@
 +
 +	schedule_delayed_work(&csiphy->status_work, msecs_to_jiffies(200));
 +
-+	/* H4: mascaras de IRQ solo para el PHY2 (principal) */
++	/* H4: IRQ masks only for PHY2 (main) */
 +	if (csiphy->id == 2) {
 +		static const u8 irq_masks[11] = {
 +			0xff, 0xff, 0xfb, 0xff, 0x7f, 0xff,

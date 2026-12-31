@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Construye las herramientas C del paquete de camara.
-# camlib.c es la libreria comun; build.sh es la entrada unica de build.
-# El kernel y los modulos se compilan aparte (ver README). Los scripts de
-# captura salami-* viven en salami-shell; aqui solo queda capturar-hdr-raws.
+# Builds the C tools of the camera package.
+# camlib.c is the common library; build.sh is the single build entry point.
+# The kernel and modules are built separately (see README). The salami-*
+# capture scripts live in salami-shell; only capturar-hdr-raws remains here.
 CC ?= gcc
 CFLAGS ?= -O2 -Wall -Wextra
 PREFIX ?= /usr/local

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* eepromdump: volcado de una EEPROM i2c con direccionamiento de 16 bits (GT24P128, camara).
- * Uso: eepromdump /dev/i2c-0 0x50 out.bin [tamano] [chunk]
+/* eepromdump: dump a 16-bit-addressed i2c EEPROM (GT24P128, camera).
+ * Usage: eepromdump /dev/i2c-0 0x50 out.bin [size] [chunk]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,19 +14,19 @@
 #include <linux/i2c-dev.h>
 
 int main(int argc, char **argv) {
-    if (argc < 4) { fprintf(stderr, "uso: %s /dev/i2c-N addr out.bin [size] [chunk]\n", argv[0]); return 2; }
+    if (argc < 4) { fprintf(stderr, "usage: %s /dev/i2c-N addr out.bin [size] [chunk]\n", argv[0]); return 2; }
     const char *dev = argv[1];
     int addr = (int)strtol(argv[2], NULL, 0);
     const char *out = argv[3];
     size_t size = argc > 4 ? (size_t)strtoul(argv[4], NULL, 0) : 16384;
     int chunk = argc > 5 ? atoi(argv[5]) : 8;
-    /* rb[64] es fijo y la EEPROM se direcciona con 16 bits: chunk>64 desborda
-     * la pila al leer; chunk<=0 desborda buf en memset/memcpy y off no avanza. */
+    /* rb[64] is fixed and the EEPROM uses 16-bit addressing: chunk>64 overflows
+     * the stack on read; chunk<=0 overflows buf in memset/memcpy and off never advances. */
     if (chunk < 1 || chunk > 64) {
-        fprintf(stderr, "chunk fuera de rango (1..64)\n"); return 2;
+        fprintf(stderr, "chunk out of range (1..64)\n"); return 2;
     }
     if (size > 65536) {
-        fprintf(stderr, "tamano > 64 KiB (direccion de 16 bits)\n"); return 2;
+        fprintf(stderr, "size > 64 KiB (16-bit address)\n"); return 2;
     }
     int fd = open(dev, O_RDWR);
     if (fd < 0) { perror(dev); return 1; }
@@ -52,6 +52,6 @@ int main(int argc, char **argv) {
     if (!f) { perror(out); return 1; }
     fwrite(buf, 1, size, f);
     fclose(f);
-    printf("%s: %zu bytes, %d fallos\n", out, size, fails);
+    printf("%s: %zu bytes, %d failures\n", out, size, fails);
     return 0;
 }

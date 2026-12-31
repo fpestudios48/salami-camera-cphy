@@ -2,7 +2,7 @@
 +++ b/drivers/media/platform/qcom/camss/camss-csiphy-v212-cphy.h
 @@ -0,0 +1,1146 @@
 +// SPDX-License-Identifier: GPL-2.0-only
-+/* Generado de cam_csiphy_2_1_2_hwreg{,_crow_jeep_main_enhance}.h (vendor OOS). */
++/* Generated from cam_csiphy_2_1_2_hwreg{,_crow_jeep_main_enhance}.h (vendor OOS). */
 +#ifndef CAMSS_CSIPHY_V212_CPHY_H
 +#define CAMSS_CSIPHY_V212_CPHY_H
 +struct cphy_reg { u16 addr; u32 val; u8 delay; };

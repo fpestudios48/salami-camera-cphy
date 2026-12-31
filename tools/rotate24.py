@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""rotate24.py: rota un BMP 24-bit sin dependencias. Uso: rotate24.py in.bmp out.bmp -90"""
+"""rotate24.py: rotate a 24-bit BMP with no dependencies. Usage: rotate24.py in.bmp out.bmp -90"""
 import struct, sys
 
 def main():
     if len(sys.argv) != 4:
-        print("uso: rotate24.py in.bmp out.bmp <90|-90|180>"); return 2
+        print("usage: rotate24.py in.bmp out.bmp <90|-90|180>"); return 2
     src, dst, ang = sys.argv[1], sys.argv[2], int(sys.argv[3])
     data = bytearray(open(src, "rb").read())
-    if data[:2] != b"BM": print("no es BMP"); return 1
+    if data[:2] != b"BM": print("not a BMP"); return 1
     off = struct.unpack_from("<I", data, 10)[0]
     w, h = struct.unpack_from("<ii", data, 18)
     bpp = struct.unpack_from("<H", data, 28)[0]
-    if bpp != 24 or w <= 0 or h <= 0: print("solo BMP 24-bit positivo"); return 1
+    if bpp != 24 or w <= 0 or h <= 0: print("only positive 24-bit BMP"); return 1
     row = ((w * 3 + 3) // 4) * 4
     top = []
     for y in range(h):
@@ -40,7 +40,7 @@ def main():
             for x in range(w):
                 out[h - 1 - y][w - 1 - x] = top[y][x*3:x*3+3]
     else:
-        print("angulo no soportado"); return 1
+        print("unsupported angle"); return 1
     nrow = ((nw * 3 + 3) // 4) * 4
     body = bytearray(nrow * nh)
     for y in range(nh):

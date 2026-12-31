@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""chromatix30.py — parser del arbol QTI Chromatix V3.0.1 (AF/AEC del ODM).
+"""chromatix30.py — parser for the QTI Chromatix V3.0.1 tree (ODM AF/AEC).
 
-Formato observado en libafCustomParamMain.bin / libaecCustomParam_Cam0.bin:
-- cabecera "QTI Chromatix Header" + "Parameter Parser V3.0.1"
-- tabla de nodos de 56 bytes: 16 de cabecera (tag=0xffffffff, offset, size, id)
-  + nombre ASCII de 40 bytes
-- tras la tabla viene la seccion de datos; los campos offset/size apuntan a
-  ella (la interpretacion exacta del payload aun se esta verificando)
+Format observed in libafCustomParamMain.bin / libaecCustomParam_Cam0.bin:
+- header "QTI Chromatix Header" + "Parameter Parser V3.0.1"
+- node table of 56-byte records: 16 bytes of header (tag=0xffffffff, offset, size, id)
+  + 40-byte ASCII name
+- the data section follows the table; the offset/size fields point into it
+  (the exact interpretation of the payload is still being verified)
 
-Uso: chromatix30.py entrada.bin salida.json [base_datos]
+Usage: chromatix30.py input.bin output.json [data_base]
 """
 import json, struct, sys
 
@@ -26,7 +26,7 @@ def main():
             nm = d[i+16:i+56].split(b'\x00', 1)[0]
             if printable(nm): start = i; break
     if start is None:
-        print('sin tabla de nodos'); return 1
+        print('no node table'); return 1
     recs = []
     off = start
     while off + 56 <= n:
@@ -37,7 +37,7 @@ def main():
                      'name': nm.decode('ascii', 'ignore')})
         off += 56
     table_end = off
-    # seccion de datos: registros raiz de 56 B con tag (no 0xffffffff) + nombre
+    # data section: 56-byte root records with a tag (not 0xffffffff) + name
     roots = []
     off = table_end
     while off + 56 <= n:
@@ -49,8 +49,8 @@ def main():
         roots.append({'rec': off, 'tag': tag, 'f1': f1, 'f2': f2, 'f3': f3,
                       'name': nm.decode('ascii', 'ignore'), 'e1': e1, 'e2': e2})
         off += 56
-    # seccion de datos real: tras los registros raiz; offset/size de los nodos
-    # apuntan aqui (los valores suelen ser floats little-endian)
+    # actual data section: after the root records; node offset/size fields
+    # point here (values are usually little-endian floats)
     data0 = off
     for r in recs:
         a, b = r['off'], r['size']
@@ -65,7 +65,7 @@ def main():
            'nodos': recs, 'raices': roots}
     with open(sys.argv[2], 'w') as f:
         json.dump(out, f, indent=1)
-    print(f'nodos {len(recs)} tabla {hex(start)}..{hex(table_end)} datos {n-table_end} B')
+    print(f'nodes {len(recs)} table {hex(start)}..{hex(table_end)} data {n-table_end} B')
     return 0
 
 if __name__ == '__main__':

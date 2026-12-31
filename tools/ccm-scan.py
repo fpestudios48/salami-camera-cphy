@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""ccm-scan.py — busca matrices CCM 3x3 (filas que suman 1) en un .bin Chromatix.
+"""ccm-scan.py — find 3x3 CCM matrices (rows summing to 1) in a Chromatix .bin.
 
-Uso: ccm-scan.py tuned.bin salida.json
+Usage: ccm-scan.py tuned.bin output.json
 """
 import json, sys
 import numpy as np
@@ -23,7 +23,7 @@ def main():
                 mats.append({'offset': i*4,
                              'm': [[round(float(x), 5) for x in row] for row in M]})
     json.dump(mats, open(sys.argv[2], 'w'), indent=1)
-    print(f'matrices CCM: {len(mats)} -> {sys.argv[2]}')
+    print(f'CCM matrices: {len(mats)} -> {sys.argv[2]}')
     for k, e in enumerate(mats):
         print(k, hex(e['offset']), e['m'])
     return 0

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* salami-camera: habilitar CAMSS y CCI para probar la camara (sin sensores aun) */
+/* salami-camera: enable CAMSS and CCI to test the camera (no sensors yet) */
 &camss {
 	status = "okay";
 };
@@ -16,7 +16,7 @@
 	status = "okay";
 };
 
-/* salami-flash: linterna trasera (PM8550 flash, LED0+LED1) */
+/* salami-flash: rear torch (PM8550 flash, LED0+LED1) */
 &pm8550_flash {
     status = "okay";
 
@@ -31,7 +31,7 @@
     };
 };
 
-/* salami-camtest6: frontal S5K3P9 en CCI1 master1 (AON CCI, gpio208/209) */
+/* salami-camtest6: S5K3P9 front camera on CCI1 master1 (AON CCI, gpio208/209) */
 &vreg_l1b_1p8 { regulator-always-on; regulator-boot-on; };
 &vreg_l2b_3p0 { regulator-always-on; regulator-boot-on; };
 &apps_rsc {
@@ -114,13 +114,13 @@
     };
 };
 
-/* salami-camtest7: railes del CSI PHY de CAMSS */
+/* salami-camtest7: CAMSS CSI PHY rails */
 &camss {
     vdda-phy-supply = <&vreg_l1e_0p88>;
     vdda-pll-supply = <&vreg_l3e_1p2>;
 };
 
-/* salami-camtest8: link-freq calculada 693 MHz para el frontal */
+/* salami-camtest8: computed link-freq 693 MHz for the front camera */
 &cci1_i2c1 {
     sensor@10 {
         port {
@@ -131,7 +131,7 @@
     };
 };
 
-/* salami-camtest20: sensor principal IMX890 (solo probe/chip-ID; tabla y link-freq sin validar) */
+/* salami-camtest20: IMX890 main sensor (probe/chip-ID only; table and link-freq unvalidated) */
 &apps_rsc {
     regulators-7 {
         compatible = "qcom,pm8010-rpmh-regulators";

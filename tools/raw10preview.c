@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* raw10preview.c — vista previa JPEG continua del IMX890 (RAW10 pRAA) usando la
- * misma conversion que raw10jpg (bloques 4x4, percentiles, gamma y balance gris). */
+/* raw10preview.c — continuous JPEG preview from the IMX890 (pRAA RAW10) using the
+ * same conversion as raw10jpg (4x4 blocks, percentiles, gamma and grey balance). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -17,8 +17,8 @@
 #include "camlib.h"
 
 static int fd; static unsigned char *buf[8]; static size_t buflen[8];
-/* Balance de blancos temporal: evita que el color salte de una escena a otra
- * y mantiene las ganancias buenas al mover la camara. */
+/* Temporal white balance: keeps the colour from jumping between scenes and
+ * keeps good gains when the camera moves. */
 static double g_kr = 1.0, g_kb = 1.0; static int g_init = 0;
 static int xioctl(int r, unsigned long req, void *arg){int v;do{v=ioctl(r,req,arg);}while(v<0&&errno==EINTR);return v;}
 static void jpeg_write(const unsigned char *rgb,int W,int H,const char *ruta){
@@ -71,8 +71,8 @@ int main(int argc,char **argv){
             }
             size_t i=(size_t)oy*OW+ox; rr[i]=nr?sr/nr:0; gg[i]=ng?sg/ng:0; bb[i]=nb?sb/nb:0; lum[i]=(rr[i]+gg[i]+bb[i])/3.0;
         }
-        /* Mismo criterio que raw10bmp: pedestal, balance robusto y luces
-         * recortadas desaturadas, para que la preview se parezca a la foto. */
+        /* Same criterion as raw10bmp: pedestal, robust balance and desaturated
+         * clipped highlights, so the preview looks like the photo. */
         const double BLACK=60.0;
         for(size_t i=0;i<npix;i++){rr[i]-=BLACK;gg[i]-=BLACK;bb[i]-=BLACK;
             if(rr[i]<0)rr[i]=0; if(gg[i]<0)gg[i]=0; if(bb[i]<0)bb[i]=0;}

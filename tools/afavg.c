@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// afavg: AF por contraste promediando N frames por posicion de foco (reduce ruido temporal).
-// Uso: afavg [-s inicio] [-e fin] [-i paso] [-n frames] [-o salida.raw]
+// afavg: contrast AF averaging N frames per focus position (reduces temporal noise).
+// Usage: afavg [-s start] [-e end] [-i step] [-n frames] [-o output.raw]
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,7 +57,7 @@ static int video_setup(void) {
     fmt.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_SRGGB10P;
     fmt.fmt.pix_mp.field = V4L2_FIELD_NONE;
     fmt.fmt.pix_mp.num_planes = 1;
-    if (ioctl(vfd, VIDIOC_S_FMT, &fmt) < 0) fprintf(stderr, "aviso S_FMT\n");
+    if (ioctl(vfd, VIDIOC_S_FMT, &fmt) < 0) fprintf(stderr, "warning: S_FMT failed\n");
     if (ioctl(vfd, VIDIOC_G_FMT, &fmt) == 0) {
         bpl = fmt.fmt.pix_mp.plane_fmt[0].bytesperline ? (int)fmt.fmt.pix_mp.plane_fmt[0].bytesperline : (W*10/8);
         fsize = fmt.fmt.pix_mp.plane_fmt[0].sizeimage ? fmt.fmt.pix_mp.plane_fmt[0].sizeimage : (size_t)bpl*H;
@@ -82,8 +82,9 @@ static int video_setup(void) {
     return 0;
 }
 
-/* Devuelve el buffer SIN reencolarlo: si se hace QBUF antes de leer, el DMA
- * puede sobrescribirlo mientras se procesa (ruido/tearing en las metricas). */
+/* Returns the buffer WITHOUT requeuing it: if QBUF is called before reading,
+ * the DMA can overwrite it while it is being processed (noise/tearing in the
+ * metrics). */
 static int g_idx = -1;
 static uint8_t *grab(void) {
     struct v4l2_buffer b; struct v4l2_plane planes[1];
@@ -107,13 +108,13 @@ static void release_buf(void) {
     g_idx = -1;
 }
 
-/* Metricas globales del muestreo (una sola ventana reutilizada). */
+/* Global sampling metrics (a single reused window). */
 static int roiw, roih;
 static uint32_t *acc_g;
 
-/* Mide el contraste normalizado en una posicion de foco. Devuelve -1 si no
- * llegan frames. Espera al VCM, descarta los primeros frames (STREAMON) y
- * promedia navg frames. */
+/* Measures the normalised contrast at one focus position. Returns -1 if no
+ * frames arrive. Waits for the VCM, discards the first frames (STREAMON) and
+ * averages navg frames. */
 static double medir_pos(int p, int navg) {
     set_focus(p);
     usleep(getenv("AF_SETTLE") ? atoi(getenv("AF_SETTLE")) : 250000);
@@ -164,8 +165,8 @@ int main(int argc, char **argv) {
     if (vfd < 0) { perror("/dev/video6"); return 2; }
     if (video_setup() < 0) return 2;
     usleep(300000);
-    if (i2c_wr(0x02, 0x00) < 0) fprintf(stderr, "aviso: no se pudo activar VCM\n");
-    roiw = W/4; roih = H/4; /* frame completo, muestreo cada 4 px */
+    if (i2c_wr(0x02, 0x00) < 0) fprintf(stderr, "warning: could not enable VCM\n");
+    roiw = W/4; roih = H/4; /* full frame, sampled every 4 px */
     acc_g = calloc((size_t)roiw*roih, sizeof(uint32_t));
     double metricas[256]; int posiciones[256]; int npos = 0;
     if (!acc_g) return 2;
@@ -177,15 +178,15 @@ int main(int argc, char **argv) {
         if (npos < 256) { posiciones[npos] = p; metricas[npos] = v; npos++; }
         if (v > bestv) { bestv = v; best = p; }
     }
-    /* Estabilidad: repetir la medida en el mejor punto; si la metrica cambia
-     * mas de un 5 %, la escena no es estatica y el AF no es fiable. */
+    /* Stability: repeat the measurement at the best point; if the metric
+     * changes by more than 5 %, the scene is not static and AF is unreliable. */
     double dif_rel = 0;
     if (best >= 0) {
         double v2 = medir_pos(best, navg);
         if (v2 >= 0 && bestv > 1e-9) dif_rel = fabs(v2 - bestv) / bestv * 100.0;
     }
-    /* Prominencia del pico frente a la mediana de la curva: si la escena no
-     * tiene contraste el "mejor" no significa nada. */
+    /* Peak prominence against the curve median: if the scene has no contrast,
+     * the "best" means nothing. */
     double mediana = 0;
     if (npos > 0) {
         double copia[256];
@@ -195,7 +196,7 @@ int main(int argc, char **argv) {
     }
     double prominencia = (mediana > 1e-9) ? bestv/mediana : 0.0;
     printf("estabilidad=%.2f prominencia=%.2f\n", dif_rel, prominencia);
-    /* Refinar el pico con una parabola usando los vecinos del barrido. */
+    /* Refine the peak with a parabola using the sweep neighbours. */
     int best_idx = -1;
     for (int i = 0; i < npos; i++) if (posiciones[i] == best) { best_idx = i; break; }
     if (best_idx > 0 && best_idx < npos-1) {
@@ -219,7 +220,7 @@ int main(int argc, char **argv) {
         if (f) {
             FILE *o = fopen(out, "wb");
             if (o) { fwrite(f, 1, fsize, o); fclose(o); printf("mejor=0x%02x metrica=%.6f -> %s\n", best, bestv, out); }
-            else printf("no se pudo guardar\n");
+            else printf("could not save\n");
             release_buf();
         }
     }

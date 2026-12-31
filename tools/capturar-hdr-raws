@@ -1,17 +1,17 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# capturar-hdr-raws: captura un juego HDR de 3 exposiciones y conserva los RAW.
-# Uso: capturar-hdr-raws [directorio_salida]
-# Deja en el directorio: af-coarse.raw, af-fine.raw, expo-400.raw, expo-3430.raw,
-# expo-18000.raw y antes.bmp (fusion con los parametros actuales de hdrraw).
-# Necesario para afinar pesos/denoise en el host sin repetir la captura.
-# Usa las herramientas C de este repo; salami-camara-prep vive en salami-shell.
+# capturar-hdr-raws: captures a 3-exposure HDR set and keeps the RAW files.
+# Usage: capturar-hdr-raws [output_directory]
+# Leaves in the directory: af-coarse.raw, af-fine.raw, expo-400.raw, expo-3430.raw,
+# expo-18000.raw and antes.bmp (fusion with the current hdrraw parameters).
+# Needed to tune weights/denoise on the host without repeating the capture.
+# Uses the C tools from this repo; salami-camara-prep lives in salami-shell.
 set -u
 TOOLS=${SALAMI_TOOLS_DIR:-/usr/local/bin}
-# Una sola captura a la vez (dos procesos comparten /dev/video6).
+# One capture at a time (two processes share /dev/video6).
 if command -v flock >/dev/null 2>&1; then
     exec 9>/run/salami/camera.lock
-    flock -n 9 || { echo "otra captura de camara en curso" >&2; exit 5; }
+    flock -n 9 || { echo "another camera capture is already running" >&2; exit 5; }
 fi
 BASE=${SALAMI_HDR_DIR:-$HOME/cam}
 OUTDIR=${1:-$BASE/hdr-$(date +%Y%m%d-%H%M%S)}
@@ -26,9 +26,9 @@ for m in qcom_camss imx890 s5k3p9 v4l2_cci videobuf2_v4l2 videobuf2_dma_sg video
     rmmod "$m" 2>/dev/null
 done
 sleep 1
-"$TOOLS/salami-camara-prep" >>"$LOG" 2>&1 || { echo "fallo prep"; exit 2; }
+"$TOOLS/salami-camara-prep" >>"$LOG" 2>&1 || { echo "prep failed"; exit 2; }
 sleep 1
-# 1) AF grueso y fino, guardando los RAW del barrido
+# 1) coarse and fine AF, saving the sweep RAW files
 AFOUT=$("$TOOLS/afavg" -s ${AF_INI:-0x10} -e ${AF_FIN:-0x50} -i ${AF_PASO:-0x08} -n ${AF_N:-6} -o "$OUTDIR/af-coarse.raw" 2>&1)
 echo "$AFOUT" >>"$LOG"
 BEST=$(echo "$AFOUT" | sed -n 's/.*mejor=0x\([0-9a-fA-F]*\).*/\1/p' | head -1)
@@ -38,15 +38,15 @@ AFOUT2=$("$TOOLS/afavg" -s "$(printf 0x%02x "$S")" -e "$(printf 0x%02x "$E")" -i
 echo "$AFOUT2" >>"$LOG"
 FOCUS=$(echo "$AFOUT2" | sed -n 's/.*mejor=0x\([0-9a-fA-F]*\).*/\1/p' | head -1)
 [ -n "$FOCUS" ] || FOCUS=$BEST
-echo "foco_grueso=0x$BEST foco_fino=0x$FOCUS" >>"$LOG"
-# 2) capturar cada exposicion con ese foco
+echo "coarse_focus=0x$BEST fine_focus=0x$FOCUS" >>"$LOG"
+# 2) capture each exposure with that focus
 for e in 400 3430 18000; do
-    "$TOOLS/exposcan" -x $e -g 64 -b 15000 -f 0x$FOCUS >>"$LOG" 2>&1 || { echo "fallo captura $e"; exit 3; }
-    mv -f /tmp/expo-$e.raw "$OUTDIR/expo-$e.raw" 2>/dev/null || { echo "falta /tmp/expo-$e.raw"; exit 3; }
+    "$TOOLS/exposcan" -x $e -g 64 -b 15000 -f 0x$FOCUS >>"$LOG" 2>&1 || { echo "capture $e failed"; exit 3; }
+    mv -f /tmp/expo-$e.raw "$OUTDIR/expo-$e.raw" 2>/dev/null || { echo "missing /tmp/expo-$e.raw"; exit 3; }
 done
-# 3) fusion con los parametros actuales (referencia "antes")
+# 3) fusion with the current parameters ("before" reference)
 "$TOOLS/hdrraw" "$OUTDIR/antes.bmp" 4096 3072 400,3430,18000 \
     "$OUTDIR/expo-400.raw" "$OUTDIR/expo-3430.raw" "$OUTDIR/expo-18000.raw" \
     --black auto --wb 0.805,1.0,0.959 \
-    --ccm 1.8571,0.72,-1.0182,-0.3529,1.1919,-0.2183,-0.0874,-0.1761,1.3001 >>"$LOG" 2>&1 || { echo "fallo hdrraw"; exit 4; }
+    --ccm 1.8571,0.72,-1.0182,-0.3529,1.1919,-0.2183,-0.0874,-0.1761,1.3001 >>"$LOG" 2>&1 || { echo "hdrraw failed"; exit 4; }
 echo "ok $OUTDIR"

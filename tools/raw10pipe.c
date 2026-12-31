@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* raw10pipe.c — conversor RAW10 (Bayer RGGB) con pipeline de color completo:
- * BLC -> balance de blancos -> CCM -> gamma + curva S, con demosaico bilineal a resolucion
- * completa (no promedia canales). Sustituye al promedio 2x2/4x4 de raw10bmp/raw10jpg para fotos.
+/* raw10pipe.c — RAW10 (Bayer RGGB) converter with a full colour pipeline:
+ * BLC -> white balance -> CCM -> gamma + S-curve, with full-resolution bilinear
+ * demosaic (it does not average channels). Replaces the 2x2/4x4 average of
+ * raw10bmp/raw10jpg for photos.
  *
- * Uso: raw10pipe in.raw out.bmp [ancho] [alto] [opciones]
- *   --black N        nivel de negro a restar (default 0)
- *   --wb R,G,B       ganancias de balance de blancos (default 1,1,1)
- *   --ccm m0..m8     matriz 3x3 en fila (default identidad)
+ * Usage: raw10pipe in.raw out.bmp [width] [height] [options]
+ *   --black N        black level to subtract (default 0)
+ *   --wb R,G,B       white-balance gains (default 1,1,1)
+ *   --ccm m0..m8     3x3 matrix row by row (default identity)
  *   --gamma G        gamma (default 2.2)
- *   --contrast C     exponente de la curva S (default 1.0 = sin curva)
- *   --white auto|N   nivel de blanco para normalizar (default auto = p99.9)
- *   --ae             auto-exposicion: escala a p99.9 ~ 900/1023 (despues de WB)
- *   --tone FILE      curva de tono DNG (pares x,y) en vez de gamma
- *   --denoise S      filtro sigma (edge-preserving) con S en unidades RAW (0=off)
- *   --lsc FILE       ganancias de viñeteo: "cols rows" + cols*rows trios r,g,b
- *   --stats          imprime estadisticas del RAW y del pipeline
+ *   --contrast C     S-curve exponent (default 1.0 = no curve)
+ *   --white auto|N   white level to normalise to (default auto = p99.9)
+ *   --ae             auto-exposure: scales to p99.9 ~ 900/1023 (after WB)
+ *   --tone FILE      DNG tone curve (x,y pairs) instead of gamma
+ *   --denoise S      sigma filter (edge-preserving) with S in RAW units (0=off)
+ *   --lsc FILE       vignetting gains: "cols rows" + cols*rows r,g,b triples
+ *   --stats          print RAW and pipeline statistics
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +25,7 @@
 #include "raw10.h"
 #include "camlib.h"
 
-/* Filtro sigma 5x5 (preserva bordes): promedio de vecinos dentro de +-sigma. */
+/* 5x5 sigma filter (edge-preserving): average of neighbours within +-sigma. */
 static void denoise_sigma(float *R, float *G, float *B, int W, int H, float sigma) {
     if (sigma <= 0) return;
     size_t n = (size_t)W * H;
@@ -52,7 +53,7 @@ static void denoise_sigma(float *R, float *G, float *B, int W, int H, float sigm
     free(r2); free(g2); free(b2);
 }
 
-/* Ganancias LSC: "cols rows" y cols*rows trios r,g,b (1.0 = sin correccion). */
+/* LSC gains: "cols rows" and cols*rows r,g,b triples (1.0 = no correction). */
 static int cargar_lsc(const char *path, int *cols, int *rows, float **gains) {
     FILE *f = fopen(path, "r");
     if (!f) return -1;
@@ -76,7 +77,7 @@ static float interp2(const float *g, int cols, int rows, float fx, float fy, int
 }
 
 
-/* Valor RAW10 en (y,x) con BLC y coordenadas acotadas. */
+/* RAW10 value at (y,x) with BLC and clamped coordinates. */
 static int raw_get(const uint8_t *buf, size_t bufsz, int W, int H, int y, int x, int black) {
     uint16_t px[4];
     y = cam_clip(y, 0, H - 1);
@@ -88,7 +89,7 @@ static int raw_get(const uint8_t *buf, size_t bufsz, int W, int H, int y, int x,
     return v < 0 ? 0 : v;
 }
 
-/* Demosaico bilineal RGGB a resolucion completa; resta BLC. */
+/* Full-resolution RGGB bilinear demosaic; subtracts BLC. */
 static void demosaico(const uint8_t *buf, size_t bufsz, int W, int H, int black,
                       float *R, float *G, float *B) {
     for (int y = 0; y < H; y++) {
@@ -125,7 +126,7 @@ static void demosaico(const uint8_t *buf, size_t bufsz, int W, int H, int black,
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [opciones]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: %s in.raw out.bmp [w] [h] [options]\n", argv[0]); return 2; }
     int W = 4096, H = 3072;
     int black = 0;
     float wr = 1.0f, wg = 1.0f, wb_ = 1.0f;
@@ -160,16 +161,16 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[a], "--lsc") && a + 1 < argc) lscfile = argv[++a];
         else if (!strcmp(argv[a], "--cs") && a + 1 < argc) csfile = argv[++a];
     }
-    if (W <= 1 || H <= 1 || W > 16384 || H > 16384) { fprintf(stderr, "dimensiones invalidas\n"); return 2; }
+    if (W <= 1 || H <= 1 || W > 16384 || H > 16384) { fprintf(stderr, "invalid dimensions\n"); return 2; }
     if (!isfinite(gamma) || gamma <= 0 || !isfinite(contrast) || contrast <= 0 ||
         !isfinite(white) || (white != 0.0f && white < 1.0f)) {
-        fprintf(stderr, "gamma/contrast/white fuera de rango\n");
+        fprintf(stderr, "gamma/contrast/white out of range\n");
         return 2;
     }
     uint8_t *buf; size_t bufsz;
-    if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
+    if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "cannot read %s\n", argv[1]); return 1; }
     size_t esperado = (size_t)W * H * 10 / 8;
-    if (bufsz < esperado) { fprintf(stderr, "tamano %zu < %zu\n", bufsz, esperado); return 1; }
+    if (bufsz < esperado) { fprintf(stderr, "size %zu < %zu\n", bufsz, esperado); return 1; }
 
     size_t npix = (size_t)W * H;
     float *R = malloc(npix * sizeof(float));
@@ -179,20 +180,20 @@ int main(int argc, char **argv) {
     demosaico(buf, bufsz, W, H, black, R, G, B);
     if (swaprb) { for (size_t i = 0; i < npix; i++) { float t = R[i]; R[i] = B[i]; B[i] = t; } }
     if (loglin > 0.0f) {
-        /* El sensor responde de forma logaritmica (medido): code = a + B*log2(E).
-         * Se linealiza con L = 2^(code/B) - 1 antes de WB/CCM. */
+        /* The sensor responds logarithmically (measured): code = a + B*log2(E).
+         * It is linearised with L = 2^(code/B) - 1 before WB/CCM. */
         for (size_t i = 0; i < npix; i++) {
             R[i] = exp2f(R[i] / loglin) - 1.0f;
             G[i] = exp2f(G[i] / loglin) - 1.0f;
             B[i] = exp2f(B[i] / loglin) - 1.0f;
             if (R[i] < 0) R[i] = 0; if (G[i] < 0) G[i] = 0; if (B[i] < 0) B[i] = 0;
         }
-        if (stats) printf("loglin B=%.1f aplicado\n", loglin);
+        if (stats) printf("loglin B=%.1f applied\n", loglin);
     }
 
     if (denoise > 0.0f) {
         denoise_sigma(R, G, B, W, H, denoise);
-        if (stats) printf("denoise sigma=%.1f aplicado\n", denoise);
+        if (stats) printf("denoise sigma=%.1f applied\n", denoise);
     }
 
     if (lscfile) {
@@ -209,13 +210,13 @@ int main(int argc, char **argv) {
                 }
             }
             free(gains);
-            if (stats) printf("lsc %dx%d aplicado\n", cols, rows);
-        } else fprintf(stderr, "aviso: no puedo leer LSC %s\n", lscfile);
+            if (stats) printf("lsc %dx%d applied\n", cols, rows);
+        } else fprintf(stderr, "warning: cannot read LSC %s\n", lscfile);
     }
 
     if (csfile) {
-        /* Color shading de la EEPROM (rejilla 4x4 de respuestas R/G/B): se
-         * corrige dividiendo por la respuesta relativa a G. */
+        /* EEPROM colour shading (4x4 grid of R/G/B responses): corrected by
+         * dividing by the response relative to G. */
         int cols = 0, rows = 0; float *cs = NULL;
         if (cargar_lsc(csfile, &cols, &rows, &cs) == 0) {
             for (int y = 0; y < H; y++) {
@@ -231,12 +232,12 @@ int main(int argc, char **argv) {
                 }
             }
             free(cs);
-            if (stats) printf("color shading %dx%d aplicado\n", cols, rows);
-        } else fprintf(stderr, "aviso: no puedo leer color shading %s\n", csfile);
+            if (stats) printf("color shading %dx%d applied\n", cols, rows);
+        } else fprintf(stderr, "warning: cannot read color shading %s\n", csfile);
     }
 
     if (awb) {
-        /* gray-world: iguala las medias R/G/B en el centro, ignorando saturados y negros */
+        /* gray-world: equalises the R/G/B means in the centre, ignoring saturated and black pixels */
         double sr = 0, sg = 0, sb = 0; long n = 0;
         int x0 = W/4, x1 = 3*W/4, y0 = H/4, y1 = 3*H/4;
         for (int y = y0; y < y1; y += 2) {
@@ -254,8 +255,8 @@ int main(int argc, char **argv) {
     }
 
     if (wp) {
-        /* AWB por parche blanco: pixeles brillantes y poco saturados del centro
-         * (el marco de la ventana es blanco) fijan las ganancias. */
+        /* White-patch AWB: bright, low-saturation pixels in the centre (the
+         * window frame is white) set the gains. */
         int x0 = 0, x1 = W, y0 = 0, y1 = H;
         size_t cap = 400000, m = 0; float *lum = malloc(cap*sizeof(float));
         if (lum) {
@@ -288,9 +289,9 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < npix; i++) { R[i] *= wr; G[i] *= wg; B[i] *= wb_; }
 
     if (ae) {
-        /* AE con proteccion de altas luces: p99.9 solo de pixeles no saturados
-         * (luma < 1000). Asi se levantan las sombras aunque la ventana quede
-         * quemada, que es lo correcto con una sola exposicion. */
+        /* AE with highlight protection: p99.9 of unsaturated pixels only
+         * (luma < 1000). That lifts the shadows even if the window is blown
+         * out, which is the right trade-off with a single exposure. */
         size_t paso = npix / 200000; if (!paso) paso = 1;
         float *mu = malloc(200000 * sizeof(float)); size_t k = 0;
         for (size_t i = 0; i < npix && k < 200000; i += paso) {
@@ -303,7 +304,7 @@ int main(int argc, char **argv) {
             float factor = (p > 1.0f) ? 950.0f / p : 1.0f;
             if (factor > 8.0f) factor = 8.0f;
             for (size_t i = 0; i < npix; i++) { R[i] *= factor; G[i] *= factor; B[i] *= factor; }
-            if (stats) printf("ae factor=%.3f (p99.9 sin saturar=%.1f -> 950)\n", factor, p);
+            if (stats) printf("ae factor=%.3f (p99.9 unsaturated=%.1f -> 950)\n", factor, p);
             free(mu);
             white = 1023.0f;
         }
@@ -312,7 +313,7 @@ int main(int argc, char **argv) {
     float tonelut[1024];
     int usatono = 0;
     if (tonefile) usatono = cam_cargar_tono(tonefile, tonelut, 1024) == 0;
-    if (tonefile && !usatono) fprintf(stderr, "aviso: no puedo leer tono %s\n", tonefile);
+    if (tonefile && !usatono) fprintf(stderr, "warning: cannot read tone %s\n", tonefile);
     if (white <= 0.0f) {
         size_t paso = npix / 200000; if (!paso) paso = 1;
         float *mu = malloc(200000 * sizeof(float)); size_t k = 0;
@@ -329,7 +330,7 @@ int main(int argc, char **argv) {
         printf("raw %dx%d negro=%d wb=%.2f,%.2f,%.2f blanco=%.1f saturados=%.3f%%\n",
                W, H, black, wr, wg, wb_, white, 100.0 * sat / npix);
         if (white < 900.0f && white > 1.0f)
-            printf("sugerencia: subir la exposicion ~%.1fx (p99.9=%.0f de 1023)\n", 1000.0f / white, white);
+            printf("suggestion: increase exposure ~%.1fx (p99.9=%.0f of 1023)\n", 1000.0f / white, white);
     }
 
     int fila = (W * 3 + 3) & ~3;
@@ -367,6 +368,6 @@ int main(int argc, char **argv) {
         }
     }
     if (cam_escribir_bmp24(argv[2], pix, W, H) != 0) { perror("fopen"); return 1; }
-    printf("bmp %dx%d listo (%s)\n", W, H, argv[2]);
+    printf("bmp %dx%d ready (%s)\n", W, H, argv[2]);
     return 0;
 }

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""eval-camara.py — banco de pruebas del revelado sobre RAW10 guardados.
+"""eval-camara.py — development benchmark on saved RAW10 files.
 
-Corre varias variantes (raw10bmp y raw10pipe) sobre los mismos RAW y saca
-metricas comparables: luminancia, recorte, relacion esquina/centro (vineteo)
-y neutralidad de las zonas claras (R/G y B/G, ideal 1.0).
+Runs several variants (raw10bmp and raw10pipe) on the same RAW files and
+produces comparable metrics: luminance, clipping, corner/centre ratio
+(vignetting) and neutrality of the bright areas (R/G and B/G, ideal 1.0).
 
-Uso: eval-camara.py salida.csv raw1.raw [raw2.raw ...]
+Usage: eval-camara.py output.csv raw1.raw [raw2.raw ...]
 """
 import atexit, csv, os, shutil, subprocess, sys, tempfile
 import numpy as np
@@ -15,9 +15,9 @@ from PIL import Image
 BMP = os.environ.get('RAW10BMP', '/tmp/raw10bmp')
 PIPE = os.environ.get('RAW10PIPE', '/tmp/raw10pipe')
 LSC = os.environ.get('LSC', 'lsc-13x17.txt')
-# Cada variante deja un BMP de 4096x3072 (37.7 MB); en /tmp (tmpfs) cinco
-# variantes por RAW llenaban ~188 MB por imagen. Se usa un directorio temporal
-# que se borra al terminar.
+# Each variant leaves a 4096x3072 BMP (37.7 MB); in /tmp (tmpfs) five variants
+# per RAW filled ~188 MB per image. A temporary directory is used and removed
+# on exit.
 WORK = tempfile.mkdtemp(prefix='eval-camara-')
 atexit.register(shutil.rmtree, WORK, True)
 
@@ -36,7 +36,7 @@ def metricas(path):
     lum = a.mean(2)
     centro = a[h//2-100:h//2+100, w//2-100:w//2+100].mean()
     esquina = a[:150, :150].mean()
-    # zonas claras poco saturadas: candidatas a blanco/neutro
+    # bright, low-saturation areas: white/neutral candidates
     mx = a.max(2); mn = a.min(2)
     neutro = (mx > 200) & ((mx - mn) < 0.15 * mx)
     if neutro.sum() < 50:
@@ -64,7 +64,7 @@ def main():
             args = [a.format(raw=raw, out=out) for a in cmd]
             r = subprocess.run(args, capture_output=True)
             if r.returncode != 0 or not os.path.exists(out):
-                print('fallo', nombre, var, r.stderr.decode()[:120])
+                print('failed', nombre, var, r.stderr.decode()[:120])
                 continue
             m = metricas(out)
             m.update({'raw': nombre, 'variante': var})

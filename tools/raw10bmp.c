@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* raw10bmp.c — convierte RAW10 MIPI a BMP RGB (foto/preview).
+/* raw10bmp.c — convert MIPI RAW10 to RGB BMP (photo/preview).
  *
- * Revision color 2026-12-04:
- *  - resta el pedestal negro antes de calcular nada (sin esto el balance queda flojo);
- *  - balance de blancos robusto: white-patch (percentil alto, pixeles neutros) mezclado
- *    con gris-mundo, con limites; se puede fijar con /home/salami/.config/salami/awb.conf
- *    (kr=..., kg=..., kb=... tras medir una referencia blanca);
- *  - tono por canal con gamma 1/2.2 sobre el blanco estimado (sin el escalado raro anterior);
- *  - saturacion 1.15 en vez de 1.35 (la anterior amplificaba los dominantes).
+ * Colour revision 2026-12-04:
+ *  - subtracts the black pedestal before computing anything (without it the balance
+ *    comes out weak);
+ *  - robust white balance: white-patch (high percentile, neutral pixels) mixed
+ *    with grey-world, with limits; can be set with /home/salami/.config/salami/awb.conf
+ *    (kr=..., kg=..., kb=... after measuring a white reference);
+ *  - per-channel tone with gamma 1/2.2 over the estimated white (without the old odd
+ *    scaling);
+ *  - saturation 1.15 instead of 1.35 (the previous one amplified dominant channels).
  *
- * Uso: raw10bmp in.raw out.bmp [ancho] [alto] [bloque]
+ * Usage: raw10bmp in.raw out.bmp [width] [height] [block]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,19 +24,19 @@
 #define NBIN 1024
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [bloque]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: %s in.raw out.bmp [w] [h] [block]\n", argv[0]); return 2; }
     int W = argc > 3 ? atoi(argv[3]) : 4096;
     int H = argc > 4 ? atoi(argv[4]) : 3072;
     int B = argc > 5 ? atoi(argv[5]) : 4;
     if (W <= 0 || H <= 0 || B <= 0) return 2;
     uint8_t *buf; size_t bufsz;
-    if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
+    if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "cannot read %s\n", argv[1]); return 1; }
     size_t esperado = (size_t)W * H * 10 / 8;
-    if (bufsz < esperado) { fprintf(stderr, "tamano %zu < %zu\n", bufsz, esperado); return 1; }
+    if (bufsz < esperado) { fprintf(stderr, "size %zu < %zu\n", bufsz, esperado); return 1; }
 
     int OW = W / B, OH = H / B;
     if (OW <= 0 || OH <= 0) {
-        fprintf(stderr, "bloque %d no cabe en %dx%d\n", B, W, H);
+        fprintf(stderr, "block %d does not fit in %dx%d\n", B, W, H);
         return 2;
     }
     size_t npix = (size_t)OW * OH;
@@ -72,7 +74,7 @@ int main(int argc, char **argv) {
             R[idx] = r; G[idx] = g; Bl[idx] = b;
         }
     }
-    /* pedestal: percentil 0.1 de los tres canales juntos */
+    /* pedestal: 0.1 percentile of the three channels together */
     for (size_t i = 0; i < npix; i++) {
         int r = (int)R[i], g = (int)G[i], b = (int)Bl[i];
         if (r >= 0 && r < NBIN) hr[r]++;
@@ -89,7 +91,7 @@ int main(int argc, char **argv) {
         G[i] = (float)((double)G[i] - black); if (G[i] < 0) G[i] = 0;
         Bl[i] = (float)((double)Bl[i] - black); if (Bl[i] < 0) Bl[i] = 0;
     }
-    /* estadisticas */
+    /* statistics */
     double sumr = 0, sumg = 0, sumb = 0;
     memset(hr, 0, NBIN * sizeof(unsigned long)); memset(hg, 0, NBIN * sizeof(unsigned long)); memset(hb, 0, NBIN * sizeof(unsigned long));
     for (size_t i = 0; i < npix; i++) {
@@ -107,13 +109,13 @@ int main(int argc, char **argv) {
     if (wr < 1) wr = 1;
     if (wg < 1) wg = 1;
     if (wb < 1) wb = 1;
-    double kr_g = mg / mr, kb_g = mg / mb;                 /* gris-mundo */
+    double kr_g = mg / mr, kb_g = mg / mb;                 /* grey-world */
     double kr_w = wg / wr, kb_w = wg / wb;                 /* white patch */
     double kr = 0.45 * kr_g + 0.55 * kr_w;
     double kb = 0.45 * kb_g + 0.55 * kb_w;
     double kg = 1.0;
-    /* White-patch por percentiles falla con luces recortadas (una bombilla
-     * blanca salia morada). Mejor: pixeles luminosos y poco saturados. */
+    /* Percentile white-patch fails with clipped highlights (a white bulb came
+     * out purple). Better: bright, low-saturation pixels. */
     double suma_r = 0, suma_g = 0, suma_b = 0;
     long cuenta = 0;
     long saturados = 0;
@@ -137,8 +139,8 @@ int main(int argc, char **argv) {
         if (kb > 2.2) kb = 2.2;
     }
     if (saturados > (long)(npix / 100)) { kr = 0.5 * kr + 0.5; kb = 0.5 * kb + 0.5; }
-    /* Escena sin senal (objetivo tapado o exposicion minima): las ganancias
-     * calculadas sobre ruido se disparan y salen manchas magenta. */
+    /* Scene without signal (lens capped or minimum exposure): gains computed
+     * over noise blow up and magenta blotches appear. */
     if (wg < 40.0) { kr = 1.0; kg = 1.0; kb = 1.0; }
     else if (wg < 120.0) { kr = 0.5 * kr + 0.5; kb = 0.5 * kb + 0.5; }
     double prf = 1.0, pgf = 1.0, pbf = 1.0;
@@ -152,7 +154,7 @@ int main(int argc, char **argv) {
     double blanco = wg;
     if (wr * kr > blanco) blanco = wr * kr;
     if (wb * kb > blanco) blanco = wb * kb;
-    if (blanco < 128) blanco = 128;  /* no reventar escenas casi negras */
+    if (blanco < 128) blanco = 128;  /* do not blow up nearly black scenes */
 
     int fila = (OW * 3 + 3) & ~3;
     size_t imgsz = (size_t)fila * OH;
@@ -168,8 +170,8 @@ int main(int argc, char **argv) {
             g = lum + (g - lum) * 1.15;
             b = lum + (b - lum) * 1.15;
             double nr = r / blanco, ng = g / blanco, nb = b / blanco;
-            /* Luces recortadas: desaturar hacia la luminancia en vez de recortar
-             * canal a canal (una bombilla blanca salia verde/morada). */
+            /* Clipped highlights: desaturate towards luminance instead of clipping
+             * channel by channel (a white bulb came out green/purple). */
             double mx = nr > ng ? (nr > nb ? nr : nb) : (ng > nb ? ng : nb);
             if (mx > 0.80) {
                 double ff = (mx - 0.80) / 0.20;
@@ -194,9 +196,9 @@ int main(int argc, char **argv) {
         }
     }
     if (cam_escribir_bmp24(argv[2], pix, OW, OH) != 0) { perror("fopen"); return 1; }
-    fprintf(stderr, "awb: black=%.0f kr=%.3f kb=%.3f blanco=%.0f\n", black, kr, kb, blanco);
+    fprintf(stderr, "awb: black=%.0f kr=%.3f kb=%.3f white=%.0f\n", black, kr, kb, blanco);
     fprintf(stderr, "dbg: wg=%.1f wr=%.1f wb=%.1f mr=%.1f mg=%.1f mb=%.1f sat=%ld cnt=%ld npix=%zu\n",
             wg, wr, wb, mr, mg, mb, saturados, cuenta, npix);
-    printf("bmp %dx%d listo (%s)\n", OW, OH, argv[2]);
+    printf("bmp %dx%d ready (%s)\n", OW, OH, argv[2]);
     return 0;
 }

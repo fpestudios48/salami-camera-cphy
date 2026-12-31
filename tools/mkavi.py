@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""mkavi.py - empaqueta JPEG en AVI MJPEG y, opcionalmente, muxa PCM (audio).
+"""mkavi.py - pack JPEG frames into AVI MJPEG and optionally mux PCM (audio).
 
-Uso:
-  mkavi.py salida.avi fps a.jpg [b.jpg ...] [opciones]
+Usage:
+  mkavi.py output.avi fps a.jpg [b.jpg ...] [options]
 
-Opciones:
-  --audio FICHERO    WAV (RIFF) o PCM crudo S16_LE intercalado.
-  --rate N           frecuencia del PCM crudo (defecto 48000).
-  --channels N       canales del PCM crudo (defecto 2).
-  --audio-offset MS  retardo del audio respecto al video en ms. Positivo: el
-                     audio empieza MS despues (se anade silencio delante).
-                     Negativo: se recorta el principio del audio.
-  --no-index         no escribir idx1 (solo depuracion).
+Options:
+  --audio FILE       WAV (RIFF) or interleaved raw S16_LE PCM.
+  --rate N           raw PCM sample rate (default 48000).
+  --channels N       raw PCM channels (default 2).
+  --audio-offset MS  audio delay relative to video in ms. Positive: audio
+                     starts MS later (silence is prepended). Negative: the
+                     beginning of the audio is trimmed.
+  --no-index         do not write idx1 (debugging only).
 
-Sin --audio produce un AVI MJPEG de una sola pista, formato identico al que
-generaba la version anterior (compatible con los ficheros ya validados).
+Without --audio it produces a single-track AVI MJPEG, in the same format as the
+previous version (compatible with the already validated files).
 
-Sin dependencias externas: solo stdlib. Pensado para el movil, que no tiene
-ffmpeg; en el host sirve para las pruebas (ffprobe/mpv lo abren igual).
+No external dependencies: stdlib only. Intended for the phone, which has no
+ffmpeg; on the host it serves for testing (ffprobe/mpv open it the same way).
 """
 import struct
 import sys
@@ -30,7 +30,7 @@ FCC_MJPG = struct.unpack("<I", b"MJPG")[0]
 
 
 def chunk(tag, data):
-    """Chunk RIFF: fourcc + tamano + datos + relleno a par."""
+    """RIFF chunk: fourcc + size + data + pad to even length."""
     out = tag + struct.pack("<I", len(data)) + data
     if len(data) % 2:
         out += b"\x00"
@@ -38,12 +38,12 @@ def chunk(tag, data):
 
 
 def lst(kind, payload):
-    """LIST con fourcc de tipo ('hdrl', 'movi', 'strl')."""
+    """LIST with a type fourcc ('hdrl', 'movi', 'strl')."""
     return b"LIST" + struct.pack("<I", 4 + len(payload)) + kind + payload
 
 
 def jpeg_dims(data):
-    """Devuelve (ancho, alto) leyendo el marcador SOF del JPEG."""
+    """Return (width, height) by reading the JPEG SOF marker."""
     i = 2
     while i + 3 < len(data):
         if data[i] != 0xFF:
@@ -59,14 +59,14 @@ def jpeg_dims(data):
             continue
         ln = struct.unpack(">H", data[i + 2:i + 4])[0]
         i += 2 + ln
-    raise ValueError("JPEG sin SOF")
+    raise ValueError("JPEG without SOF")
 
 
 def leer_wav(ruta):
-    """Devuelve (pcm, rate, canales, bits) de un WAV PCM entero."""
+    """Return (pcm, rate, channels, bits) from an integer PCM WAV."""
     d = open(ruta, "rb").read()
     if len(d) < 12 or d[:4] != b"RIFF" or d[8:12] != b"WAVE":
-        raise ValueError("no es WAV RIFF")
+        raise ValueError("not a RIFF WAV")
     i = 12
     fmt = None
     pcm = None
@@ -80,11 +80,11 @@ def leer_wav(ruta):
             pcm = body
         i += 8 + n + (n % 2)
     if fmt is None or pcm is None:
-        raise ValueError("WAV sin fmt/data")
+        raise ValueError("WAV without fmt/data")
     tag, canales, rate = struct.unpack("<HHI", fmt[:8])
     bits = struct.unpack("<H", fmt[14:16])[0]
     if tag != 1 or bits != 16:
-        raise ValueError("solo WAV PCM S16_LE (tag=%d bits=%d)" % (tag, bits))
+        raise ValueError("only PCM S16_LE WAV (tag=%d bits=%d)" % (tag, bits))
     return pcm, rate, canales, bits
 
 
@@ -93,17 +93,17 @@ def leer_pcm_crudo(ruta, rate, canales):
 
 
 def recortar_y_encuadrar(audio, rate, canales, n_frames, fps, offset_ms):
-    """Ajusta el PCM a la duracion del video (recorta o rellena con silencio).
+    """Fit the PCM to the video duration (trim or pad with silence).
 
-    El audio se modela por bloques de video: el bloque i lleva las muestras
-    [round(i*rate/fps), round((i+1)*rate/fps)). Asi el ultimo bloque y los
-    redondeos no desalinean el total. offset_ms desplaza el audio.
+    Audio is modelled per video block: block i holds samples
+    [round(i*rate/fps), round((i+1)*rate/fps)). That way the last block and
+    rounding do not misalign the total. offset_ms shifts the audio.
     """
     bloque = canales * 2
     total = sum(round((i + 1) * rate / fps) - round(i * rate / fps)
                 for i in range(n_frames))
     total *= bloque
-    # Silencio de offset positivo / recorte si es negativo.
+    # Silence for a positive offset / trim when negative.
     desp = int(round(offset_ms * rate / 1000.0)) * bloque
     if desp > 0:
         audio = b"\x00" * desp + audio
@@ -148,22 +148,22 @@ def main(argv):
             con_indice = False
             i += 1
         elif a.startswith("--"):
-            print("opcion desconocida: " + a, file=sys.stderr)
+            print("unknown option: " + a, file=sys.stderr)
             return 2
         else:
             pos.append(a)
             i += 1
 
     if len(pos) < 3:
-        print("uso: mkavi.py salida.avi fps a.jpg [b.jpg ...] [--audio f]", file=sys.stderr)
+        print("usage: mkavi.py output.avi fps a.jpg [b.jpg ...] [--audio f]", file=sys.stderr)
         return 2
     out, fps, jpgs = pos[0], int(pos[1]), pos[2:]
     if fps <= 0:
-        print("fps debe ser > 0", file=sys.stderr)
+        print("fps must be > 0", file=sys.stderr)
         return 2
     frames = [open(p, "rb").read() for p in jpgs]
     if not frames:
-        print("sin frames", file=sys.stderr)
+        print("no frames", file=sys.stderr)
         return 2
     w, h = jpeg_dims(frames[0])
     maxframe = max(len(f) for f in frames)
@@ -174,7 +174,7 @@ def main(argv):
             if audio_in.lower().endswith(".wav"):
                 pcm, arate, acanales, _ = leer_wav(audio_in)
                 if arate != rate or acanales != canales:
-                    print("aviso: WAV %d Hz %d ch (se esperaba %d Hz %d ch); uso los del WAV"
+                    print("warning: WAV %d Hz %d ch (expected %d Hz %d ch); using the WAV's values"
                           % (arate, acanales, rate, canales), file=sys.stderr)
                     rate, canales = arate, acanales
             else:
@@ -216,7 +216,7 @@ def main(argv):
 
     movi = b""
     idx = b""
-    off = 4  # offsets de idx1 relativos al fourcc 'movi'
+    off = 4  # idx1 offsets relative to the 'movi' fourcc
     for i, f in enumerate(frames):
         c = chunk(b"00dc", f)
         idx += b"00dc" + struct.pack("<III", AVIIF_KEYFRAME, off, len(f))

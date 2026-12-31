@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* lscgen: genera tabla de correccion de viñeteo (LSC) desde un RAW10 plano.
- * Uso: lscgen flat.raw out.lsc [w] [h] [--black N] [--cols C] [--rows R]
- * Salida: "cols rows" y cols*rows trios r,g,b con ganancia relativa al centro.
+/* lscgen: generate a lens-shading correction (LSC) table from a flat RAW10.
+ * Usage: lscgen flat.raw out.lsc [w] [h] [--black N] [--cols C] [--rows R]
+ * Output: "cols rows" and cols*rows r,g,b triples with gain relative to the centre.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +11,7 @@
 #include "raw10.h"
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s flat.raw out.lsc [w] [h] [--black N] [--cols C] [--rows R]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: %s flat.raw out.lsc [w] [h] [--black N] [--cols C] [--rows R]\n", argv[0]); return 2; }
     int W = 4096, H = 3072, black = 4, cols = 16, rows = 12;
     if (argc > 3 && argv[3][0] != '-') W = atoi(argv[3]);
     if (argc > 4 && argv[4][0] != '-') H = atoi(argv[4]);
@@ -21,12 +21,12 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[a], "--rows") && a+1 < argc) rows = atoi(argv[++a]);
     }
     if (W <= 0 || H <= 0 || W > 16384 || H > 16384 || cols < 1 || rows < 1 || cols > 512 || rows > 512) {
-        fprintf(stderr, "lscgen: dimensiones o rejilla fuera de rango\n");
+        fprintf(stderr, "lscgen: dimensions or grid out of range\n");
         return 2;
     }
     uint8_t *buf; size_t bufsz;
-    if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
-    if (bufsz < (size_t)W*H*10/8) { fprintf(stderr, "raw demasiado pequeno\n"); free(buf); return 1; }
+    if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "cannot read %s\n", argv[1]); return 1; }
+    if (bufsz < (size_t)W*H*10/8) { fprintf(stderr, "raw too small\n"); free(buf); return 1; }
     double *sum = calloc((size_t)cols*rows*4, sizeof(double));
     long *cnt = calloc((size_t)cols*rows*4, sizeof(long));
     if (!sum || !cnt) { free(buf); free(sum); free(cnt); return 1; }
@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
             sum[k] += v; cnt[k]++;
         }
     }
-    /* referencia: media del bloque central para cada canal */
+    /* reference: mean of the central block for each channel */
     int cx0 = cols/2, cy0 = rows/2;
     double ref[4];
     for (int c = 0; c < 4; c++) {
@@ -69,6 +69,6 @@ int main(int argc, char **argv) {
     }
     fclose(f);
     free(sum); free(cnt);
-    printf("lsc %dx%d escrito en %s\n", cols, rows, argv[2]);
+    printf("lsc %dx%d written to %s\n", cols, rows, argv[2]);
     return 0;
 }

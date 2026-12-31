@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// cfatest: prueba las 4 variantes de patron Bayer (RGGB/BGGR/GRBG/GBRG) y saca BMP.
-// Uso: cfatest in.raw out-prefix [w] [h] [--black N]
+// cfatest: tests the 4 Bayer pattern variants (RGGB/BGGR/GRBG/GBRG) and writes BMPs.
+// Usage: cfatest in.raw out-prefix [w] [h] [--black N]
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -23,7 +23,7 @@ static inline int color_at(int y, int x, int pat) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s in.raw prefijo [w] [h] [--black N]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: %s in.raw prefix [w] [h] [--black N]\n", argv[0]); return 2; }
     W = argc > 3 ? atoi(argv[3]) : 4096;
     H = argc > 4 ? atoi(argv[4]) : 3072;
     for (int i = 5; i < argc; i++) {
@@ -31,7 +31,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--wb") && i+1 < argc) sscanf(argv[++i], "%f,%f,%f", &wbg[0], &wbg[1], &wbg[2]);
     }
     uint8_t *buf; size_t bufsz;
-    if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no leo raw\n"); return 1; }
+    if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "cannot read raw\n"); return 1; }
     size_t npix = (size_t)W*H;
     uint16_t *raw = malloc(npix*sizeof(uint16_t));
     if (!raw) return 1;
@@ -65,7 +65,7 @@ int main(int argc, char **argv) {
         }
         char path[256]; snprintf(path, sizeof path, "%s-%d.bmp", argv[2], pat);
         if (cam_escribir_bmp24(path, pix, W, H) != 0) perror(path);
-        printf("%s (patron %d)\n", path, pat);
+        printf("%s (pattern %d)\n", path, pat);
     }
     return 0;
 }

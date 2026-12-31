@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""eeprom-otp.py — lee el volcado OTP del IMX890 (16 KB) y extrae sus tablas.
+"""eeprom-otp.py — read the IMX890 OTP dump (16 KB) and extract its tables.
 
-Estructura observada (2026-12-04): metadatos ASCII (oppo, 3.0.0, fecha, serial,
-version 2.0 + numeros), 5 rejillas LSC de 17x13 en 8.8 (442 u16, duplicadas) y
-5 rejillas de color shading 4x4 (48 u16, 3 canales). Las tablas pequenas van
-intercaladas entre las grandes, asi que NO se emparejan por indice: se exportan
-como listas independientes.
+Observed structure (2026-12-04): ASCII metadata (oppo, 3.0.0, date, serial,
+version 2.0 + numbers), 5 LSC grids of 17x13 in 8.8 (442 u16, duplicated) and
+5 color-shading grids of 4x4 (48 u16, 3 channels). The small tables are
+interleaved between the large ones, so they are NOT paired by index: they are
+exported as independent lists.
 
-Uso: eeprom-otp.py eeprom.bin out.json [out-lsc.txt]
+Usage: eeprom-otp.py eeprom.bin out.json [out-lsc.txt]
 """
 import json, sys
 import numpy as np
@@ -48,7 +48,7 @@ def main():
                 'grid': [[[round(float(t[y*12 + x*3 + c]), 4) for c in range(3)]
                           for x in range(4)] for y in range(4)],
             })
-    # metadatos ASCII
+    # ASCII metadata
     import re
     meta = {}
     for m in re.finditer(rb'[ -~]{4,}', d):

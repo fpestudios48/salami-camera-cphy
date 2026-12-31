@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* camquality.c - captura RAW10 del IMX890 con los controles aplicados DESPUES de
- * STREAMON, y estadisticas por canal (color) por frame. Tambien analiza un .raw ya
- * capturado.
+/* camquality.c - capture IMX890 RAW10 with the controls applied AFTER STREAMON,
+ * and per-frame per-channel (colour) statistics. It can also analyse an already
+ * captured .raw file.
  *
- * Captura:
+ * Capture:
  *   camquality -e EXP [-g GAIN] [-b VBLANK] [-n N] [-k K] [-w S] [-o DIR]
  *              [-d /dev/video6] [-s /dev/v4l-subdev30] [-r WxH+X+Y] [-p]
- *   -e  exposicion (lineas)   -g  ganancia analogica (0..978)   -b  vblank (0=no tocar)
- *   -n  frames utiles (3)     -k  frames a descartar (3; con -p: 0)
- *   -w  asentamiento en segundos (1)   -o  directorio donde guardar el ultimo .raw
- *   -p  aplica los controles ANTES de STREAMON (demuestra el fallo: el frame 0 sale
- *       con el valor de la tabla de modo, no con el pedido)
+ *   -e  exposure (lines)      -g  analogue gain (0..978)      -b  vblank (0=do not touch)
+ *   -n  useful frames (3)     -k  frames to discard (3; with -p: 0)
+ *   -w  settling in seconds (1)   -o  directory to save the last .raw in
+ *   -p  applies the controls BEFORE STREAMON (demonstrates the bug: frame 0 comes
+ *       out with the mode-table value, not the requested one)
  *
- * Analisis:
- *   camquality -f fichero.raw [-r WxH+X+Y]
+ * Analysis:
+ *   camquality -f file.raw [-r WxH+X+Y]
  *
- * Salida por frame/fichero:
- *   hash FNV-1a, p99.9 de luma, % saturados (4 canales), medias R/Gr/Gb/B del frame
- *   completo y del ROI, y sobre el ROI: G/R, B/G, balance = max/min-1; ademas los
- *   cocientes con el pedestal (64 counts) restado.
+ * Output per frame/file:
+ *   FNV-1a hash, luma p99.9, saturated % (4 channels), R/Gr/Gb/B means of the full
+ *   frame and of the ROI, and over the ROI: G/R, B/G, balance = max/min-1; plus the
+ *   ratios with the pedestal (64 counts) subtracted.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -44,7 +44,7 @@ static int vfd = -1, sfd = -1;
 static void *bufs[NBUFS];
 static int nbufs = 0;
 
-/* RAW10 MIPI: 4 pixeles en 5 bytes; los 2 bits bajos van en el 5o byte. */
+/* MIPI RAW10: 4 pixels in 5 bytes; the low 2 bits go in the 5th byte. */
 static inline uint16_t px10(const uint8_t *row, int x)
 {
 	size_t o = (size_t)(x >> 2) * 5;
@@ -66,10 +66,10 @@ static uint64_t fnv1a(const uint8_t *p, size_t n)
 
 typedef struct {
 	double mean[4];              /* R, Gr, Gb, B */
-	double p999[4], p50[4];      /* por canal */
+	double p999[4], p50[4];      /* per channel */
 	double luma_p999, luma_p50;
-	double sat_pct;              /* % de muestras (4 canales) >= 1000 */
-	long nsamp;                  /* bloques 2x2 muestreados */
+	double sat_pct;              /* % of samples (4 channels) >= 1000 */
+	long nsamp;                  /* 2x2 blocks sampled */
 } q_t;
 
 static void quant(const uint8_t *f, int rx, int ry, int rw, int rh, q_t *q)
@@ -123,9 +123,9 @@ static void line(const char *name, const uint8_t *f, uint64_t hash, int rx, int 
 	double mn = R < G ? (R < B ? R : B) : (G < B ? G : B);
 	double mx = R > G ? (R > B ? R : B) : (G > B ? G : B);
 	double bal = mn > 0 ? 100.0 * (mx / mn - 1.0) : 0;
-	/* p50 = mediana del ROI central (misma region que p999); fp50 = mediana del fotograma
-	 * completo. Los dos tokens van al final para no romper los parsers que buscan
-	 * "p999=... sat=..." seguidos (salami-flat-captura) ni el ".*p999=" de las colas. */
+	/* p50 = median of the central ROI (same region as p999); fp50 = median of the
+	 * full frame. Both tokens go at the end so they do not break parsers that look
+	 * for "p999=... sat=..." back to back (salami-flat-captura) or ".*p999=" in tails. */
 	printf("%s hash=%016llx p999=%.0f sat=%.4f%% | full R=%.1f Gr=%.1f Gb=%.1f B=%.1f"
 	       " | roi R=%.2f Gr=%.2f Gb=%.2f B=%.2f G/R=%.4f B/G=%.4f bal=%.1f%%"
 	       " sig G/R=%.4f B/G=%.4f p50=%.0f fp50=%.0f\n",
@@ -187,8 +187,8 @@ static int grab(uint8_t **out)
 	return -1;
 }
 
-/* Reencola DESPUES de leer: con QBUF antes, el DMA puede sobrescribir el frame
- * mientras se calculan hash/estadisticas o se guarda con -o. */
+/* Requeue AFTER reading: with QBUF before, the DMA can overwrite the frame
+ * while the hash/statistics are computed or it is saved with -o. */
 static void release_buf(void)
 {
 	if (g_idx < 0) return;
@@ -245,7 +245,7 @@ int main(int argc, char **argv)
 		case 'f': file = optarg; break;
 		case 'p': pre = 1; discard = 0; break;
 		case 'h': default:
-			printf("uso: camquality -e EXP [-g G] [-b VB] [-n N] [-k K] [-w S] [-o DIR] [-p]\n"
+			printf("usage: camquality -e EXP [-g G] [-b VB] [-n N] [-k K] [-w S] [-o DIR] [-p]\n"
 			       "     camquality -f FILE.raw [-r WxH+X+Y]\n");
 			return c == 'h' ? 0 : 2;
 		}
@@ -257,7 +257,7 @@ int main(int argc, char **argv)
 		if (!buf) { fclose(f); return 2; }
 		size_t got = fread(buf, 1, fsize, f);
 		fclose(f);
-		if (got != fsize) { fprintf(stderr, "%s: corto (%zu)\n", file, got); free(buf); return 2; }
+		if (got != fsize) { fprintf(stderr, "%s: short (%zu)\n", file, got); free(buf); return 2; }
 		line(file, buf, fnv1a(buf, fsize), rx, ry, rw, rh);
 		free(buf);
 		return 0;
@@ -274,22 +274,22 @@ int main(int argc, char **argv)
 	if (settle > 0) sleep(settle);
 	uint8_t *frame = NULL;
 	for (int i = 0; i < discard; i++) {
-		if (grab(&frame) < 0) { fprintf(stderr, "sin frame (descarte)\n"); return 3; }
+		if (grab(&frame) < 0) { fprintf(stderr, "no frame (discard)\n"); return 3; }
 		release_buf();
 	}
 	for (int i = 0; i < n; i++) {
-		if (grab(&frame) < 0) { fprintf(stderr, "sin frame\n"); return 3; }
+		if (grab(&frame) < 0) { fprintf(stderr, "no frame\n"); return 3; }
 		char name[64];
 		snprintf(name, sizeof name, "f=%d", i);
 		line(name, frame, fnv1a(frame, fsize), rx, ry, rw, rh);
 		fflush(stdout);
-		if (i != n - 1) release_buf();   /* el ultimo se conserva para -o */
+		if (i != n - 1) release_buf();   /* the last one is kept for -o */
 	}
 	if (dir && frame) {
 		char path[512];
 		snprintf(path, sizeof path, "%s/e%d-g%d.raw", dir, exp, gain);
 		FILE *f = fopen(path, "wb");
-		if (f) { fwrite(frame, 1, fsize, f); fclose(f); printf("guardado %s\n", path); }
+		if (f) { fwrite(frame, 1, fsize, f); fclose(f); printf("saved %s\n", path); }
 	}
 	release_buf();
 	enum v4l2_buf_type t = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;

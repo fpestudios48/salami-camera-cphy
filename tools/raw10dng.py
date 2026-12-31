@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""raw10dng.py — convierte un RAW10 MIPI (4096x3072) a DNG con metadatos del modulo.
+"""raw10dng.py — convert a MIPI RAW10 (4096x3072) to DNG with module metadata.
 
-Usa las ColorMatrix DNG del ODM (iluminante A y D65), el negro/pedestal medido y un
-AsShotNeutral calculado del propio RAW. Pensado para editar la foto en darktable/
-RawTherapee en vez de quedarnos con nuestro revelado.
+Uses the ODM DNG ColorMatrix values (illuminants A and D65), the measured
+black level/pedestal and an AsShotNeutral computed from the RAW itself.
+Intended for editing the photo in darktable/RawTherapee instead of being stuck
+with our own development.
 
-Uso: raw10dng.py in.raw out.dng [ancho] [alto] [negro]
+Usage: raw10dng.py in.raw out.dng [width] [height] [black]
 """
 import struct, sys
 import numpy as np
@@ -27,16 +28,16 @@ def unpack_raw10(data, W, H):
     return px.reshape(H, W)
 
 def as_shot_neutral(img, black=0):
-    # medias por canal Bayer RGGB (fila 0: R G, fila 1: G B) en zona central.
-    # Restar el pedestal: si no, las ganancias se diluyen (senal 100/100/50 con
-    # negro 64 da 164/164/114 -> 1,00/1,00/1,44 en vez de 1,00/1,00/2,00).
+    # per-channel Bayer RGGB means (row 0: R G, row 1: G B) in the central area.
+    # Subtract the pedestal: otherwise the gains are diluted (signal 100/100/50
+    # with black 64 gives 164/164/114 -> 1.00/1.00/1.44 instead of 1.00/1.00/2.00).
     h, w = img.shape
     c = img[h//4:3*h//4, w//4:3*w//4].astype(np.float64)
     c = np.clip(c - black, 0, None)
     r = c[0::2, 0::2].mean(); g = c[0::2, 1::2].mean()
     b = c[1::2, 1::2].mean()
     if g <= 1: g = 1.0
-    # valores de camara del neutro (proporcionales a 1/ganancia), normalizados a G
+    # camera neutral values (proportional to 1/gain), normalised to G
     n = np.array([1.0 / max(r, 1e-6), 1.0 / g, 1.0 / max(b, 1e-6)])
     n = n / n[1]
     return n
@@ -70,7 +71,7 @@ class Tiff:
             return b''.join(struct.pack('<ii', v[0], v[1]) for v in vals)
         raise ValueError(typ)
     def build(self, extra_data):
-        # extra_data va tras el IFD; devuelve bytes del fichero
+        # extra_data goes after the IFD; returns the file bytes
         entries = sorted(self.entries)
         ifd_off = 8
         base = ifd_off + 2 + len(entries) * 12 + 4
@@ -79,7 +80,7 @@ class Tiff:
         payload = bytearray()
         for tag, typ, count, value in entries:
             raw = self._pack(typ, value)
-            if typ == 2:          # ASCII: el count es la longitud con NUL
+            if typ == 2:          # ASCII: count is the length including NUL
                 count = len(raw)
             elif typ == 1 and isinstance(value, (list, tuple)):
                 count = len(value)
@@ -105,12 +106,12 @@ def main():
     H = int(sys.argv[4]) if len(sys.argv) > 4 else 3072
     black = int(sys.argv[5]) if len(sys.argv) > 5 else 64
     if W < 4 or H < 4 or W > 16384 or H > 16384 or (W * H) % 4 != 0:
-        print('raw10dng: dimensiones invalidas', file=sys.stderr)
+        print('raw10dng: invalid dimensions', file=sys.stderr)
         return 2
     data = open(inp, 'rb').read()
     need = (W * H // 4) * 5
     if len(data) < need:
-        print('raw10dng: RAW corto', file=sys.stderr)
+        print('raw10dng: short RAW', file=sys.stderr)
         return 2
     img = unpack_raw10(data, W, H)
     white = 1023
@@ -126,7 +127,7 @@ def main():
     meta.add(262, 3, 1, 32803)             # Photometric = CFA
     meta.add(271, 2, 0, 'OnePlus')         # Make
     meta.add(272, 2, 0, 'OnePlus 11 (IMX890)')
-    meta.add(273, 4, 1, 0)                 # StripOffsets (se rellena luego)
+    meta.add(273, 4, 1, 0)                 # StripOffsets (filled in later)
     meta.add(274, 3, 1, 1)                 # Orientation
     meta.add(277, 3, 1, 1)                 # SamplesPerPixel
     meta.add(278, 4, 1, H)                 # RowsPerStrip
@@ -150,8 +151,8 @@ def main():
     meta.add(50778, 3, 1, ILLUM_A)         # CalibrationIlluminant1
     meta.add(50779, 3, 1, ILLUM_D65)       # CalibrationIlluminant2
     meta.add(50829, 4, 4, [0, 0, H, W])    # ActiveArea
-    # construir con StripOffsets apuntando tras el IFD/payload de tags
-    # hacemos una primera pasada para calcular el tamano de metadatos
+    # build with StripOffsets pointing after the IFD/tag payload
+    # first pass to compute the metadata size
     tmp = meta.build(b'')
     strip_off = len(tmp)
     meta.entries = [e if e[0] != 273 else (273, 4, 1, strip_off) for e in meta.entries]

@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* raw10jpg.c — convierte RAW10 MIPI a JPEG binned 2x2 con libjpeg.
- * Uso: raw10jpg in.raw out.jpg [ancho] [alto] [calidad] [rotacion] [--black N]
- *   rotacion: 0 (por defecto), 90, -90 o 180. Para foto vertical se usa -90,
- *   la misma orientacion que aplica rotate24; la rotacion se hace sobre el RGB
- *   binned antes de codificar (el demosaico ya esta hecho).
- *   --black N: pedestal negro del sensor (por defecto 64, el del IMX890).
+/* raw10jpg.c — convert MIPI RAW10 to 2x2 binned JPEG with libjpeg.
+ * Usage: raw10jpg in.raw out.jpg [width] [height] [quality] [rotation] [--black N]
+ *   rotation: 0 (default), 90, -90 or 180. Portrait photos use -90, the same
+ *   orientation rotate24 applies; rotation is done on the binned RGB before
+ *   encoding (the demosaic is already done).
+ *   --black N: sensor black pedestal (default 64, the IMX890's).
  *
- * Balance de blancos (2026-12-09):
- *  - Sin perfil calibrado se mantiene el comportamiento historico (gris-mundo
- *    sobre el RAW tal cual): no cambia ninguna foto que ya funcionaba.
- *  - Con /home/salami/.config/salami/awb.conf (lo escribe salami-awb-calibrar, en salami-shell, con una
- *    pared blanca) se resta el pedestal y se aplican las ganancias kr/kg/kb
- *    del perfil. Antes este conversor -el que guarda la foto- ignoraba
- *    awb.conf: se calibraba y la foto seguia verde, aunque el preview ya
- *    saliera bien.
- *  - Medido 2026-12-09 (folio blanco, RAW lineal): G/R 1.34 con el pedestal
- *    dentro y 1.97 con el pedestal restado; con el perfil aplicado el folio
- *    queda G/R 0.97-1.00 (blanco). El pedestal es lo que diluia las ganancias.
+ * White balance (2026-12-09):
+ *  - Without a calibrated profile the historical behaviour is kept (grey-world
+ *    on the RAW as-is): no photo that already worked changes.
+ *  - With /home/salami/.config/salami/awb.conf (written by salami-awb-calibrar,
+ *    in salami-shell, from a white wall) the pedestal is subtracted and the
+ *    profile kr/kg/kb gains are applied. Before this, the converter - the one
+ *    that saves the photo - ignored awb.conf: it was calibrated but the photo
+ *    stayed green, even though the preview already looked fine.
+ *  - Measured 2026-12-09 (white sheet, linear RAW): G/R 1.34 with the pedestal
+ *    included and 1.97 with the pedestal subtracted; with the profile applied
+ *    the sheet ends up G/R 0.97-1.00 (white). The pedestal was diluting the gains.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +32,7 @@
 #endif
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.jpg [w] [h] [calidad] [rotacion] [--black N]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: %s in.raw out.jpg [w] [h] [quality] [rotation] [--black N]\n", argv[0]); return 2; }
     int W = argc > 3 ? atoi(argv[3]) : 4096;
     int H = argc > 4 ? atoi(argv[4]) : 3072;
     int Q = argc > 5 ? atoi(argv[5]) : 82;
@@ -40,29 +40,29 @@ int main(int argc, char **argv) {
     int black = 64;
     for (int a = 7; a < argc; a++) {
         if (!strcmp(argv[a], "--black") && a + 1 < argc) black = atoi(argv[++a]);
-        else { fprintf(stderr, "opcion desconocida: %s\n", argv[a]); return 2; }
+        else { fprintf(stderr, "unknown option: %s\n", argv[a]); return 2; }
     }
     if (black < 0) black = 0;
     if (W <= 0 || H <= 0 || (W & 1) || (H & 1)) {
-        fprintf(stderr, "W y H deben ser positivos y pares (recibi %dx%d)\n", W, H);
+        fprintf(stderr, "W and H must be positive and even (got %dx%d)\n", W, H);
         return 2;
     }
     if (ROT != 0 && ROT != 90 && ROT != -90 && ROT != 180) {
-        fprintf(stderr, "rotacion no soportada: %d (0, 90, -90, 180)\n", ROT);
+        fprintf(stderr, "unsupported rotation: %d (0, 90, -90, 180)\n", ROT);
         return 2;
     }
     double pkr = 1.0, pkg = 1.0, pkb = 1.0;
     int con_perfil = (cam_leer_perfil_awb(PERFIL_AWB, &pkr, &pkg, &pkb) & 5) == 5;
-    if (!con_perfil) black = 0;  /* sin perfil, comportamiento historico */
-    /* La luma que usa el tono (n, segunda pasada) es DESPUES de WB. Con perfil
-     * las ganancias ya se conocen aqui: medir los percentiles en la misma escala.
-     * Sin perfil se conserva el camino historico (ganancias gris-mundo al final). */
+    if (!con_perfil) black = 0;  /* no profile: historical behaviour */
+    /* The luma used by tone (n, second pass) is AFTER WB. With a profile the
+     * gains are already known here: measure the percentiles in the same scale.
+     * Without a profile the historical path is kept (grey-world gains at the end). */
     double gkr = con_perfil ? pkr : 1.0;
     double gkg = con_perfil ? pkg : 1.0;
     double gkb = con_perfil ? pkb : 1.0;
     uint8_t *buf; size_t bufsz;
-    if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
-    if (bufsz < (size_t)W * H * 10 / 8) { fprintf(stderr, "raw corto\n"); return 1; }
+    if (r10_read(argv[1], &buf, &bufsz)) { fprintf(stderr, "cannot read %s\n", argv[1]); return 1; }
+    if (bufsz < (size_t)W * H * 10 / 8) { fprintf(stderr, "short raw\n"); return 1; }
     int OW = W / 2, OH = H / 2;
     uint8_t *rgb = malloc((size_t)OW * OH * 3);
     if (!rgb) return 1;
@@ -90,7 +90,7 @@ int main(int argc, char **argv) {
             npix++;
         }
     }
-    /* percentiles de luminancia */
+    /* luminance percentiles */
     size_t m = 20000; if (npix < m) m = npix;
     float *mu = malloc(m * sizeof(float));
     if (!mu) return 1;
@@ -101,9 +101,9 @@ int main(int argc, char **argv) {
     if (hi <= lo) hi = lo + 1;
     free(mu); free(lum);
     double kr = sr > 1 ? sg / sr : 1.0, kb = sb > 1 ? sg / sb : 1.0, kg = 1.0;
-    const char *metodo = "gris-mundo";
-    if (con_perfil) { kr = pkr; kg = pkg; kb = pkb; metodo = "perfil"; }
-    /* segunda pasada: escribir RGB */
+    const char *metodo = "gray-world";
+    if (con_perfil) { kr = pkr; kg = pkg; kb = pkb; metodo = "profile"; }
+    /* second pass: write RGB */
     for (int by = 0; by < H; by += 2) {
         for (int bx = 0; bx < W; bx += 2) {
             double r = 0, g = 0, b = 0; int nr = 0, ng = 0, nb = 0;
@@ -139,7 +139,7 @@ int main(int argc, char **argv) {
     ci.err = jpeg_std_error(&je);
     jpeg_create_compress(&ci);
     jpeg_stdio_dest(&ci, out);
-    /* Rotar el RGB ya binned si se pide. */
+    /* Rotate the already binned RGB if requested. */
     int EW = OW, EH = OH;
     uint8_t *rgb_rot = NULL;
     const uint8_t *entrada = rgb;
@@ -168,7 +168,7 @@ int main(int argc, char **argv) {
         jpeg_write_scanlines(&ci, &row, 1);
     }
     jpeg_finish_compress(&ci); jpeg_destroy_compress(&ci); fclose(out);
-    printf("jpg %dx%d %s negro=%d kr=%.3f kg=%.3f kb=%.3f %s\n",
+    printf("jpg %dx%d %s black=%d kr=%.3f kg=%.3f kb=%.3f %s\n",
            EW, EH, argv[2], black, kr, kg, kb, metodo);
     return 0;
 }

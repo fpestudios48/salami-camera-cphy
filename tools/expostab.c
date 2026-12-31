@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// expostab: escalera de exposicion en UN SOLO stream, con asentamiento largo y promedio de frames.
-// Uso: expostab -x 100,200,400,... [-g gain] [-b vblank] [-f focus] [-w settle_ms] [-n frames]
+// expostab: exposure ladder in a SINGLE stream, with long settling and frame averaging.
+// Usage: expostab -x 100,200,400,... [-g gain] [-b vblank] [-f focus] [-w settle_ms] [-n frames]
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,7 +59,7 @@ static int video_setup(void) {
     fmt.fmt.pix_mp.width = W; fmt.fmt.pix_mp.height = H;
     fmt.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_SRGGB10P;
     fmt.fmt.pix_mp.field = V4L2_FIELD_NONE; fmt.fmt.pix_mp.num_planes = 1;
-    if (ioctl(vfd, VIDIOC_S_FMT, &fmt) < 0) fprintf(stderr, "aviso S_FMT\n");
+    if (ioctl(vfd, VIDIOC_S_FMT, &fmt) < 0) fprintf(stderr, "warning: S_FMT failed\n");
     if (ioctl(vfd, VIDIOC_G_FMT, &fmt) == 0) {
         bpl = fmt.fmt.pix_mp.plane_fmt[0].bytesperline ? (int)fmt.fmt.pix_mp.plane_fmt[0].bytesperline : (W*10/8);
         fsize = fmt.fmt.pix_mp.plane_fmt[0].sizeimage ? fmt.fmt.pix_mp.plane_fmt[0].sizeimage : (size_t)bpl*H;
@@ -139,21 +139,21 @@ int main(int argc, char **argv) {
     if (zero_hdr) {
         i2c_wr16(0x0224, 0x0000);
         i2c_wr16(0x313a, 0x0000);
-        fprintf(stderr, "regs HDR 0x0224/0x313a a cero\n");
+        fprintf(stderr, "HDR regs 0x0224/0x313a set to zero\n");
     }
-    if (set_ctrl(V4L2_CID_ANALOGUE_GAIN, gain) < 0) fprintf(stderr, "aviso: ganancia no aplicada\n");
-    if (vblank > 0 && set_ctrl(V4L2_CID_VBLANK, vblank) < 0) fprintf(stderr, "aviso: vblank no aplicado\n");
+    if (set_ctrl(V4L2_CID_ANALOGUE_GAIN, gain) < 0) fprintf(stderr, "warning: gain not applied\n");
+    if (vblank > 0 && set_ctrl(V4L2_CID_VBLANK, vblank) < 0) fprintf(stderr, "warning: vblank not applied\n");
     for (int i = 0; i < nexp; i++) {
         uint8_t *frame = NULL; char path[128];
         if (set_ctrl(V4L2_CID_EXPOSURE, exposures[i]) < 0)
-            fprintf(stderr, "exposicion %d fallo\n", exposures[i]);
+            fprintf(stderr, "exposure %d failed\n", exposures[i]);
         usleep(settle*1000);
         for (int k = 0; k < nframes; k++) {
             if (frame) release_buf();
             frame = grab();
         }
-        if (!frame) { printf("%d sin frame\n", exposures[i]); continue; }
-        printf("exposicion=%d media=%.1f\n", exposures[i], frame_mean(frame));
+        if (!frame) { printf("%d no frame\n", exposures[i]); continue; }
+        printf("exposure=%d mean=%.1f\n", exposures[i], frame_mean(frame));
         snprintf(path, sizeof path, "/tmp/stab-%d.raw", exposures[i]);
         FILE *o = fopen(path, "wb");
         if (o) { fwrite(frame, 1, fsize, o); fclose(o); }

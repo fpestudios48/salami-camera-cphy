@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* hdrraw.c: fusion HDR en dominio de radiancia desde varios RAW10 con distinta exposicion.
+/* hdrraw.c: radiance-domain HDR fusion from several RAW10 files at different exposures.
  *
- * Uso: hdrraw out.bmp w h expo1,expo2,... raw1 raw2 ... [opciones]
- *   --black auto|N       nivel de negro (por defecto auto: moda del histograma bajo).
- *                        El IMX890 entrega pedestal ~64 en 10 bits; restarlo es lo que
- *                        convierte la fusion en HDR real (antes se restaba 4 y el
- *                        pedestal aplastaba el contraste).
- *   --denoise N          suavizado con preservacion de bordes 0..100 (por defecto 8).
- *   --contrast C         micro-contraste local 0..1 (por defecto 0.35).
- *   --gamma G            gamma de salida (por defecto 2.2).
- *   --wb R,G,B --ccm m0..m8   balance de blancos y matriz de color del modulo.
- *   --tone FILE          LUT de tono opcional (x,y en 0..1 por lineas).
+ * Usage: hdrraw out.bmp w h expo1,expo2,... raw1 raw2 ... [options]
+ *   --black auto|N       black level (default auto: low-range histogram mode).
+ *                        The IMX890 delivers a ~64 pedestal in 10 bits; subtracting
+ *                        it is what turns the fusion into real HDR (before, 4 was
+ *                        subtracted and the pedestal flattened the contrast).
+ *   --denoise N          edge-preserving smoothing 0..100 (default 8).
+ *   --contrast C         local micro-contrast 0..1 (default 0.35).
+ *   --gamma G            output gamma (default 2.2).
+ *   --wb R,G,B --ccm m0..m8   white balance and module colour matrix.
+ *   --tone FILE          optional tone LUT (x,y in 0..1 per line).
  *
- * Fusion: radiancia_i = (pixel_i - negro) / (expo_i / expo_max)
- *   peso_i = confianza(valor normalizado) * sqrt(expo_i / expo_max)
- *   confianza = rampa suave que descarta negros (sin senal) y saturados.
- * Tono: niveles automaticos por percentiles en log2 de la luminancia, gamma,
- * micro-contraste y denoise. Sin el pedestal, niveles y pesos trabajan sobre
- * senal real.
+ * Fusion: radiance_i = (pixel_i - black) / (expo_i / expo_max)
+ *   weight_i = confidence(normalised value) * sqrt(expo_i / expo_max)
+ *   confidence = smooth ramp that discards black (no signal) and saturated pixels.
+ * Tone: automatic levels from luminance percentiles in log2, gamma,
+ * micro-contrast and denoise. With the pedestal removed, levels and weights work
+ * on real signal.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +29,7 @@
 
 static int W, H;
 
-/* Lee un pixel Bayer de un RAW10; devuelve el valor 10 bits. */
+/* Reads a Bayer pixel from a RAW10; returns the 10-bit value. */
 static int raw_get(const uint8_t *buf, size_t bufsz, int y, int x) {
     uint16_t px[4];
     if (y < 0) y = 0; if (y >= H) y = H-1;
@@ -39,7 +39,7 @@ static int raw_get(const uint8_t *buf, size_t bufsz, int y, int x) {
     return (int)px[p%4];
 }
 
-/* Demosaico bilineal RGGB; guarda senal por encima del negro. */
+/* Bilinear RGGB demosaic; keeps signal above black. */
 static void demosaico(const uint8_t *buf, size_t bufsz, int black, float *R, float *G, float *B) {
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
         int v = raw_get(buf, bufsz, y, x) - black;
@@ -64,7 +64,7 @@ static void demosaico(const uint8_t *buf, size_t bufsz, int black, float *R, flo
     }
 }
 
-/* Negro por histograma: la moda en el rango bajo. Pedestal del IMX890 = 64. */
+/* Histogram black level: the mode in the low range. IMX890 pedestal = 64. */
 static int negro_auto(const uint8_t *buf, size_t bufsz) {
     long hist[256]; memset(hist, 0, sizeof hist);
     for (int y = 0; y < H; y += 3) for (int x = 0; x < W; x += 3) {
@@ -77,7 +77,7 @@ static int negro_auto(const uint8_t *buf, size_t bufsz) {
     return mejor;
 }
 
-/* Desenfoque de caja separable por media movil; RAD fijo por radio. */
+/* Separable box blur by moving average; fixed radius per pass. */
 static void box_blur(const float *in, float *out, float *tmp, int radio) {
     for (int y = 0; y < H; y++) {
         double suma = 0; int cnt = 0;
@@ -100,14 +100,14 @@ static void box_blur(const float *in, float *out, float *tmp, int radio) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 6) { fprintf(stderr, "uso: %s out.bmp w h expo1,expo2,... raw1 raw2 ... [opciones]\n", argv[0]); return 2; }
+    if (argc < 6) { fprintf(stderr, "usage: %s out.bmp w h expo1,expo2,... raw1 raw2 ... [options]\n", argv[0]); return 2; }
     const char *out = argv[1];
     W = atoi(argv[2]); H = atoi(argv[3]);
     float expos[16]; int nexp = 0;
     { char *t = argv[4]; while (*t && nexp<16) { expos[nexp++] = (float)atof(t); while (*t && *t != ',') t++; if (*t) t++; } }
     int nraw = 0;
     while (5 + nraw < argc && strncmp(argv[5 + nraw], "--", 2)) nraw++;
-    if (nraw != nexp) { fprintf(stderr, "expos (%d) y raws (%d) no coinciden\n", nexp, nraw); return 2; }
+    if (nraw != nexp) { fprintf(stderr, "exposures (%d) and raws (%d) do not match\n", nexp, nraw); return 2; }
     int black = -1;            /* -1 = auto */
     float wr=1, wg=1, wb=1, gamma=2.2f;
     float ccm[9] = {1,0,0, 0,1,0, 0,0,1};
@@ -128,10 +128,10 @@ int main(int argc, char **argv) {
     size_t *sizes = calloc(nraw, sizeof(size_t));
     int *negros = calloc(nraw, sizeof(int));
     for (int i = 0; i < nraw; i++) {
-        if (r10_read(argv[5+i], &bufs[i], &sizes[i])) { fprintf(stderr, "no leo %s\n", argv[5+i]); return 1; }
-        if (sizes[i] < npix*10/8) { fprintf(stderr, "raw corto %s\n", argv[5+i]); return 1; }
+        if (r10_read(argv[5+i], &bufs[i], &sizes[i])) { fprintf(stderr, "cannot read %s\n", argv[5+i]); return 1; }
+        if (sizes[i] < npix*10/8) { fprintf(stderr, "short raw %s\n", argv[5+i]); return 1; }
         negros[i] = (black >= 0) ? black : negro_auto(bufs[i], sizes[i]);
-        fprintf(stderr, "raw %d negro=%d\n", i, negros[i]);
+        fprintf(stderr, "raw %d black=%d\n", i, negros[i]);
     }
     float maxexpo = 0;
     for (int i = 0; i < nraw; i++) if (expos[i] > maxexpo) maxexpo = expos[i];
@@ -140,15 +140,15 @@ int main(int argc, char **argv) {
     float *accB = calloc(npix, sizeof(float));
     float *wsum = calloc(npix, sizeof(float));
     float *fbR = calloc(npix, sizeof(float)), *fbG = calloc(npix, sizeof(float)), *fbB = calloc(npix, sizeof(float));
-    /* Umbral de saturacion en cuentas 10 bits; el blanco nominal es 1023. */
+    /* Saturation threshold in 10-bit counts; nominal white is 1023. */
     for (int i = 0; i < nraw; i++) {
         float *R = malloc(npix*sizeof(float)), *G = malloc(npix*sizeof(float)), *B = malloc(npix*sizeof(float));
         demosaico(bufs[i], sizes[i], negros[i], R, G, B);
-        float ganancia_expo = maxexpo / expos[i];  /* radiancia normalizada al expo mas largo */
+        float ganancia_expo = maxexpo / expos[i];  /* radiance normalised to the longest exposure */
         float peso_exp = sqrtf(expos[i] / maxexpo);
         for (size_t k = 0; k < npix; k++) {
             float v = R[k] > G[k] ? (R[k] > B[k] ? R[k] : B[k]) : (G[k] > B[k] ? G[k] : B[k]);
-            /* confianza: 0 en negro sin senal, 0 al saturar, rampas suaves */
+            /* confidence: 0 at black without signal, 0 when saturated, smooth ramps */
             float c = 1.0f;
             if (v < 4.0f) c = 0.0f;
             else if (v < 24.0f) c = (v - 4.0f) / 20.0f;
@@ -156,7 +156,7 @@ int main(int argc, char **argv) {
             else if (v > 880.0f) c = (960.0f - v) / 80.0f;
             float w = c * peso_exp;
             if (w <= 0.0f) {
-                /* sin peso: guardar la primera lectura valida como relleno */
+                /* no weight: keep the first valid reading as fill */
                 if (wsum[k] == 0.0f && i == 0) { fbR[k] = R[k] * ganancia_expo; fbG[k] = G[k] * ganancia_expo; fbB[k] = B[k] * ganancia_expo; }
                 continue;
             }
@@ -167,7 +167,7 @@ int main(int argc, char **argv) {
         }
         free(R); free(G); free(B);
     }
-    /* Relleno de huecos: media 3x3 de radiancias validas. */
+    /* Fill gaps: 3x3 mean of valid radiances. */
     for (size_t k = 0; k < npix; k++) if (wsum[k] > 0) { accR[k]/=wsum[k]; accG[k]/=wsum[k]; accB[k]/=wsum[k]; }
     for (int y = 1; y < H-1; y++) {
         for (int x = 1; x < W-1; x++) {
@@ -181,13 +181,13 @@ int main(int argc, char **argv) {
             if (n) { accR[k]=(float)(sr/n); accG[k]=(float)(sg/n); accB[k]=(float)(sb/n); }
         }
     }
-    /* Huecos que el relleno 3x3 no alcanza (bordes) o sin ningun vecino valido:
-     * usar la primera lectura como relleno en vez de dejarlos a negro. */
+    /* Gaps the 3x3 fill cannot reach (borders) or with no valid neighbour:
+     * use the first reading as fill instead of leaving them black. */
     for (size_t k = 0; k < npix; k++) if (wsum[k] == 0.0f) {
         accR[k] = fbR[k]; accG[k] = fbG[k]; accB[k] = fbB[k];
     }
     free(fbR); free(fbG); free(fbB);
-    /* WB y CCM sobre radiancia. */
+    /* WB and CCM on radiance. */
     for (size_t k = 0; k < npix; k++) {
         float r = accR[k]*wr, g = accG[k]*wg, b = accB[k]*wb;
         float rr = ccm[0]*r+ccm[1]*g+ccm[2]*b;
@@ -195,13 +195,13 @@ int main(int argc, char **argv) {
         float bb = ccm[6]*r+ccm[7]*g+ccm[8]*b;
         accR[k] = rr > 0 ? rr : 0; accG[k] = gg > 0 ? gg : 0; accB[k] = bb > 0 ? bb : 0;
     }
-    /* Luminancia de radiancia. */
+    /* Radiance luminance. */
     float *lum = malloc(npix*sizeof(float));
     for (size_t k = 0; k < npix; k++) lum[k] = 0.2126f*accR[k] + 0.7152f*accG[k] + 0.0722f*accB[k];
-    /* Niveles automaticos por percentiles en log2 (robusto a escenas oscuras). */
+    /* Automatic levels from percentiles in log2 (robust for dark scenes). */
     float *muestra = malloc(npix*sizeof(float)); size_t nm = 0;
     for (size_t k = 0; k < npix; k += 7) if (lum[k] > 1e-6f) muestra[nm++] = lum[k];
-    if (nm < 1000) { fprintf(stderr, "escena sin senal\n"); return 1; }
+    if (nm < 1000) { fprintf(stderr, "scene without signal\n"); return 1; }
     qsort(muestra, nm, sizeof(float), r10_cmpf);
     if (pct_lo < 0) pct_lo = 0; if (pct_lo > 50) pct_lo = 50;
     if (pct_hi < 50) pct_hi = 50; if (pct_hi > 100) pct_hi = 100;
@@ -210,16 +210,16 @@ int main(int argc, char **argv) {
     if (p_hi <= p_lo) p_hi = p_lo * 4.0f + 1e-5f;
     double lo = log2((double)p_lo), hi = log2((double)p_hi);
     free(muestra);
-    float *base = malloc(npix*sizeof(float));   /* luminancia display 0..1 */
+    float *base = malloc(npix*sizeof(float));   /* display luminance 0..1 */
     for (size_t k = 0; k < npix; k++) {
         double l = log2((double)lum[k] + 1e-9);
         double x = (l - lo) / (hi - lo);
         if (x < 0) x = 0; if (x > 1) x = 1;
         base[k] = (float)pow(x, 0.85);
     }
-    /* DENOISE con preservacion de bordes sobre la luminancia display:
-     * separa detalle (x - blur) y lo comprime; el ruido de sombra desaparece
-     * y los bordes fuertes se conservan. */
+    /* Edge-preserving DENOISE on the display luminance: separates detail
+     * (x - blur) and compresses it; shadow noise disappears and strong edges
+     * are preserved. */
     if (denoise > 0.0f) {
         float *blur = malloc(npix*sizeof(float)), *tmp = malloc(npix*sizeof(float));
         box_blur(base, blur, tmp, 2);
@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
         }
         free(blur); free(tmp);
     }
-    /* Micro-contraste local (unsharp sobre la luminancia). */
+    /* Local micro-contrast (unsharp on luminance). */
     if (contraste > 0.0f) {
         float *blur = malloc(npix*sizeof(float)), *tmp = malloc(npix*sizeof(float));
         box_blur(base, blur, tmp, 12);
@@ -244,13 +244,13 @@ int main(int argc, char **argv) {
         }
         free(blur); free(tmp);
     }
-    /* LUT de tono opcional. */
+    /* Optional tone LUT. */
     if (tonefile) {
         static float lut[1024];
         if (cam_cargar_tono(tonefile, lut, 1024) == 0)
             for (size_t k = 0; k < npix; k++) { int i=(int)(base[k]*1023); base[k]=lut[i]; }
     }
-    /* Pasar de luminancia a RGB conservando las proporciones de radiancia. */
+    /* Convert luminance to RGB while keeping the radiance ratios. */
     int fila = (W*3+3)&~3; size_t imgsz = (size_t)fila*H;
     unsigned char *pix = calloc(imgsz,1);
     for (int y = 0; y < H; y++) {
@@ -270,6 +270,6 @@ int main(int argc, char **argv) {
     free(accR); free(accG); free(accB); free(wsum); free(lum); free(base);
     if (cam_escribir_bmp24(out, pix, W, H) != 0) { perror("fopen"); return 1; }
     (void)bufs; (void)sizes; (void)negros;
-    printf("hdrraw %dx%d %d exposiciones -> %s\n", W,H,nraw,out);
+    printf("hdrraw %dx%d %d exposures -> %s\n", W,H,nraw,out);
     return 0;
 }

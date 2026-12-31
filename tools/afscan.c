@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// afscan: barrido de foco del IMX890 (actuador VCM en i2c-0 0x0c) midiendo nitidez
-// por varianza del laplaciano en el canal G de frames RAW10 SRGGB10P (4096x3072).
+// afscan: IMX890 focus sweep (VCM actuator at i2c-0 0x0c) measuring sharpness
+// by Laplacian variance in the G channel of RAW10 SRGGB10P frames (4096x3072).
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,8 +48,8 @@ static uint16_t px10(const uint8_t *row, int x) {
 }
 
 static double sharpness(const uint8_t *f) {
-    /* Gradiente medio normalizado por brillo, en la ventana central (25%-75%):
-     * robusto frente a ruido y a cambios de exposición. */
+    /* Mean gradient normalised by brightness, in the central window (25%-75%):
+     * robust against noise and exposure changes. */
     double sumg = 0, sumgrad = 0; long n = 0;
     int step = 2;
     int x0 = W/4, x1 = 3*W/4, y0 = H/4, y1 = 3*H/4;
@@ -79,14 +79,14 @@ static int video_setup(void) {
     fmt.fmt.pix_mp.field = V4L2_FIELD_NONE;
     fmt.fmt.pix_mp.num_planes = 1;
     if (ioctl(vfd, VIDIOC_S_FMT, &fmt) < 0)
-        fprintf(stderr, "aviso: S_FMT falla (%s)\n", strerror(errno));
+        fprintf(stderr, "warning: S_FMT failed (%s)\n", strerror(errno));
     if (ioctl(vfd, VIDIOC_G_FMT, &fmt) == 0) {
         bpl = fmt.fmt.pix_mp.plane_fmt[0].bytesperline ? (int)fmt.fmt.pix_mp.plane_fmt[0].bytesperline : (W * 10 / 8);
         fsize = fmt.fmt.pix_mp.plane_fmt[0].sizeimage ? fmt.fmt.pix_mp.plane_fmt[0].sizeimage : (size_t)bpl * H;
         printf("fmt: %dx%d bpl=%d size=%zu fourcc=%08x\n", fmt.fmt.pix_mp.width, fmt.fmt.pix_mp.height, bpl, fsize, fmt.fmt.pix_mp.pixelformat);
     }
     if (fmt.fmt.pix.pixelformat != V4L2_PIX_FMT_SRGGB10P || fmt.fmt.pix.width != W)
-        fprintf(stderr, "aviso: formato ajustado por el driver\n");
+        fprintf(stderr, "warning: format adjusted by the driver\n");
     struct v4l2_requestbuffers rb;
     memset(&rb, 0, sizeof rb);
     rb.count = NBUFS; rb.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE; rb.memory = V4L2_MEMORY_MMAP;
@@ -183,7 +183,7 @@ int main(int argc, char **argv) {
             release_buf();
         }
         printf("mejor=0x%02x lapvar=%.2f salida=%s\n", best, bestv, out);
-    } else printf("sin muestras\n");
+    } else printf("no samples\n");
     enum v4l2_buf_type t = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
     ioctl(vfd, VIDIOC_STREAMOFF, &t);
     close(vfd);

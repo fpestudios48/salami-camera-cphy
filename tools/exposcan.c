@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// exposcan: captura N exposiciones del IMX890 cambiando el control exposure/analogue_gain
-// del subdev mientras se hace streaming (el control debe fijarse con el stream activo).
+// exposcan: capture N IMX890 exposures by changing the subdev exposure/analogue_gain
+// control while streaming (the control must be set with the stream active).
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,14 +88,14 @@ static int video_setup(void) {
     fmt.fmt.pix_mp.field = V4L2_FIELD_NONE;
     fmt.fmt.pix_mp.num_planes = 1;
     if (ioctl(vfd, VIDIOC_S_FMT, &fmt) < 0)
-        fprintf(stderr, "aviso: S_FMT falla (%s)\n", strerror(errno));
+        fprintf(stderr, "warning: S_FMT failed (%s)\n", strerror(errno));
     if (ioctl(vfd, VIDIOC_G_FMT, &fmt) == 0) {
         bpl = fmt.fmt.pix_mp.plane_fmt[0].bytesperline ? (int)fmt.fmt.pix_mp.plane_fmt[0].bytesperline : (W * 10 / 8);
         fsize = fmt.fmt.pix_mp.plane_fmt[0].sizeimage ? fmt.fmt.pix_mp.plane_fmt[0].sizeimage : (size_t)bpl * H;
         printf("fmt: %dx%d bpl=%d size=%zu fourcc=%08x\n", fmt.fmt.pix_mp.width, fmt.fmt.pix_mp.height, bpl, fsize, fmt.fmt.pix_mp.pixelformat);
     }
     if (fmt.fmt.pix.pixelformat != V4L2_PIX_FMT_SRGGB10P || fmt.fmt.pix.width != W)
-        fprintf(stderr, "aviso: formato ajustado por el driver\n");
+        fprintf(stderr, "warning: format adjusted by the driver\n");
     struct v4l2_requestbuffers rb;
     memset(&rb, 0, sizeof rb);
     rb.count = NBUFS; rb.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE; rb.memory = V4L2_MEMORY_MMAP;
@@ -115,9 +115,9 @@ static int video_setup(void) {
     return 0;
 }
 
-/* Devuelve el buffer SIN reencolarlo: reencolar antes de escribir el RAW deja
- * que el DMA lo sobrescriba a mitad de escritura (frames corruptos y medias
- * que no siguen a la exposicion). Se libera con release(). */
+/* Returns the buffer WITHOUT requeuing it: requeuing before writing the RAW
+ * lets the DMA overwrite it mid-write (corrupt frames and means that do not
+ * follow the exposure). Released with release(). */
 static int g_idx = -1;
 static int grab(uint8_t **out) {
     struct v4l2_buffer b;
@@ -170,7 +170,7 @@ int main(int argc, char **argv) {
     const char *subdev = "/dev/v4l-subdev30";
     int exposures[8] = {800, 3400, 12000, 0, 0, 0, 0, 0};
     int nexp = 3, gain = 64, vblank = 0, focus = -1, direct = 0;
-    const char *outdir = "/tmp";   /* /tmp es tmpfs de 512 MB: los RAW van a /home */
+    const char *outdir = "/tmp";   /* /tmp is a 512 MB tmpfs: RAWs go to /home */
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-o") && i + 1 < argc) outdir = argv[++i];
         else if (!strcmp(argv[i], "-d") && i + 1 < argc) video = argv[++i];
@@ -190,28 +190,28 @@ int main(int argc, char **argv) {
     if (vfd < 0) { perror(video); return 2; }
     if (video_setup() < 0) return 2;
     usleep(300000);
-    /* activar VCM (standby off) y fijar foco antes de exponer */
+    /* enable VCM (standby off) and set focus before exposing */
     i2c_wr(0x02, 0x00);
     if (focus >= 0) i2c_wr(0x00, (uint8_t)focus);
-    if (set_ctrl(V4L2_CID_ANALOGUE_GAIN, gain) < 0) fprintf(stderr, "aviso: ganancia no aplicada\n");
-    if (vblank > 0 && set_ctrl(V4L2_CID_VBLANK, vblank) < 0) fprintf(stderr, "aviso: vblank no aplicado\n");
+    if (set_ctrl(V4L2_CID_ANALOGUE_GAIN, gain) < 0) fprintf(stderr, "warning: gain not applied\n");
+    if (vblank > 0 && set_ctrl(V4L2_CID_VBLANK, vblank) < 0) fprintf(stderr, "warning: vblank not applied\n");
     for (int i = 0; i < nexp; i++) {
         uint8_t *frame; char path[128];
         if (direct) {
-            if (i2c_wr16(0x0202, (uint16_t)exposures[i]) < 0) printf("exp directa %d fallo\n", exposures[i]);
-        } else if (set_ctrl(V4L2_CID_EXPOSURE, exposures[i]) < 0) printf("exposicion %d fallo\n", exposures[i]);
+            if (i2c_wr16(0x0202, (uint16_t)exposures[i]) < 0) printf("direct exposure %d failed\n", exposures[i]);
+        } else if (set_ctrl(V4L2_CID_EXPOSURE, exposures[i]) < 0) printf("exposure %d failed\n", exposures[i]);
         struct v4l2_control gc = { .id = V4L2_CID_EXPOSURE };
         ioctl(sfd, VIDIOC_G_CTRL, &gc);
         usleep(1500000);
         for (int k = 0; k < 8; k++) {
             if (grab(&frame) < 0) break;
-            /* descartar los frames de asentamiento, liberando cada buffer */
+            /* discard the settling frames, releasing each buffer */
             if (k < 7) { release_buf(); continue; }
             double v = sharpness(frame);
-            printf("exposicion=%d (ctrl=%d) media=%.1f lapvar=%.2f\n", exposures[i], gc.value, frame_mean(frame), v);
+            printf("exposure=%d (ctrl=%d) mean=%.1f lapvar=%.2f\n", exposures[i], gc.value, frame_mean(frame), v);
             snprintf(path, sizeof path, "%s/expo-%d.raw", outdir, exposures[i]);
             FILE *f = fopen(path, "wb");
-            if (f) { fwrite(frame, 1, fsize, f); fclose(f); printf("  guardado %s\n", path); }
+            if (f) { fwrite(frame, 1, fsize, f); fclose(f); printf("  saved %s\n", path); }
             release_buf();
         }
     }

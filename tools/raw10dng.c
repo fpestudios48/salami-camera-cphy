@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* raw10dng.c — exporta un RAW10 MIPI (4096x3072) a DNG con metadatos del IMX890.
+/* raw10dng.c — export a MIPI RAW10 (4096x3072) to DNG with IMX890 metadata.
  *
- * Equivalente al raw10dng.py pero sin Python/numpy: pensado para el movil.
- * Escribe TIFF/DNG: CFA 16 bits RGGB, negro/blanco, ActiveArea/DefaultCrop,
- * ColorMatrix1 (luz A) y ColorMatrix2 (D65) del ODM y AsShotNeutral del RAW.
+ * Equivalent to raw10dng.py but without Python/numpy: intended for the phone.
+ * Writes TIFF/DNG: 16-bit RGGB CFA, black/white levels, ActiveArea/DefaultCrop,
+ * ColorMatrix1 (illuminant A) and ColorMatrix2 (D65) from the ODM and the RAW's AsShotNeutral.
  *
- * Uso: raw10dng in.raw out.dng [ancho] [alto] [negro]
+ * Usage: raw10dng in.raw out.dng [width] [height] [black]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +14,7 @@
 #include <math.h>
 #include "raw10.h"
 
-#define RAW_OFF 0x10000u   /* los datos empiezan en 64 KiB (alineados) */
+#define RAW_OFF 0x10000u   /* data starts at 64 KiB (aligned) */
 
 typedef struct { uint16_t tag, type; uint32_t count; uint16_t val[4]; int ext; } Ent;
 static Ent ents[64]; static int ne;
@@ -49,17 +49,17 @@ static void add_rationals(uint16_t tag, const int32_t *num, const int32_t *den, 
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.dng [w] [h] [negro]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: %s in.raw out.dng [w] [h] [black]\n", argv[0]); return 2; }
     int W = argc > 3 ? atoi(argv[3]) : 4096;
     int H = argc > 4 ? atoi(argv[4]) : 3072;
     int black = argc > 5 ? atoi(argv[5]) : 64;
     if (W < 4 || H < 4 || W > 16384 || H > 16384) {
-        fprintf(stderr, "DNG: dimensiones invalidas (4..16384)\n");
+        fprintf(stderr, "DNG: invalid dimensions (4..16384)\n");
         return 2;
     }
     uint8_t *buf; size_t sz;
-    if (r10_read(argv[1], &buf, &sz)) { fprintf(stderr, "no puedo leer %s\n", argv[1]); return 1; }
-    if (sz < (size_t)W * H * 10 / 8) { fprintf(stderr, "RAW corto\n"); return 1; }
+    if (r10_read(argv[1], &buf, &sz)) { fprintf(stderr, "cannot read %s\n", argv[1]); return 1; }
+    if (sz < (size_t)W * H * 10 / 8) { fprintf(stderr, "short RAW\n"); return 1; }
     uint16_t *raw = calloc((size_t)W * H, 2);
     if (!raw) { free(buf); return 1; }
     uint16_t px[4];
@@ -68,9 +68,9 @@ int main(int argc, char **argv) {
         for (int k = 0; k < 4; k++) raw[i * 4 + k] = px[k];
     }
     free(buf);
-    /* AsShotNeutral: medias Bayer en la zona central (RGGB). Restar el pedestal:
-     * si no, las ganancias se diluyen (senal 100/100/50 con negro 64 da
-     * 164/164/114 -> 1,00/1,00/1,44 en vez de 1,00/1,00/2,00). */
+    /* AsShotNeutral: Bayer means in the central area (RGGB). Subtract the pedestal:
+     * otherwise the gains are diluted (signal 100/100/50 with black 64 gives
+     * 164/164/114 -> 1.00/1.00/1.44 instead of 1.00/1.00/2.00). */
     double sr = 0, sg = 0, sb = 0; long nr = 0, ng = 0, nb = 0;
     for (int y = H / 4; y < 3 * H / 4; y++) {
         for (int x = W / 4; x < 3 * W / 4; x++) {
@@ -81,7 +81,7 @@ int main(int argc, char **argv) {
         }
     }
     if (!nr || !ng || !nb) {
-        fprintf(stderr, "DNG: imagen demasiado pequena para el neutro\n");
+        fprintf(stderr, "DNG: image too small for neutral\n");
         free(raw);
         return 2;
     }
@@ -90,7 +90,7 @@ int main(int argc, char **argv) {
     double n0 = mg / (mr > 1 ? mr : 1), n2 = mg / (mb > 1 ? mb : 1);
     int32_t an[3] = { (int32_t)(n0 * 100000), 100000, (int32_t)(n2 * 100000) };
     int32_t aden[3] = { 100000, 100000, 100000 };
-    /* ColorMatrix1/2 del ODM (x10000) */
+    /* ColorMatrix1/2 from the ODM (x10000) */
     static const int32_t cm1[9] = { 9848, -3684, -1011, -2682, 11295, 1152, 588, 403, 5348 };
     static const int32_t cm2[9] = { 19084, -13277, 1113, -2221, 11645, 2236, 1410, -884, 8508 };
     int32_t cden[9] = { 10000,10000,10000,10000,10000,10000,10000,10000,10000 };
@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
     size_t head_end = 8 + ifd_size;
     uint32_t raw_off = RAW_OFF;
     if (head_end + pay_len > raw_off) raw_off = (uint32_t)((head_end + pay_len + 4095) & ~4095u);
-    /* los offsets de payload son relativos: pasarlos a absolutos */
+    /* payload offsets are relative: convert them to absolute */
     for (int i = 0; i < ne; i++) {
         if (ents[i].ext) {
             uint32_t rel; memcpy(&rel, ents[i].val, 4);
@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
             memcpy(ents[i].val, &abs, 4);
         }
     }
-    /* actualizar StripOffsets (tag 273) al offset final */
+    /* update StripOffsets (tag 273) to the final offset */
     for (int i = 0; i < ne; i++) if (ents[i].tag == 273) memcpy(ents[i].val, &raw_off, 4);
     FILE *f = fopen(argv[2], "wb");
     if (!f) { perror("fopen"); return 1; }
@@ -148,7 +148,7 @@ int main(int argc, char **argv) {
     while ((uint32_t)pos < raw_off) { fputc(0, f); pos++; }
     fwrite(raw, 1, (size_t)W * H * 2, f);
     fclose(f);
-    fprintf(stderr, "DNG %dx%d negro=%d AsShotNeutral=%.3f/1.000/%.3f\n", W, H, black, n0, n2);
+    fprintf(stderr, "DNG %dx%d black=%d AsShotNeutral=%.3f/1.000/%.3f\n", W, H, black, n0, n2);
     printf("%s\n", argv[2]);
     return 0;
 }

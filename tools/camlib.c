@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* camlib.c — implementacion de los helpers comunes de camara (ver camlib.h). */
+/* camlib.c — implementation of the shared camera helpers (see camlib.h). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
