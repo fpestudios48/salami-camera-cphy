@@ -25,9 +25,9 @@
 #include <string.h>
 #include <math.h>
 #include "raw10.h"
+#include "camlib.h"
 
 static int W, H;
-static inline int clip8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 
 /* Lee un pixel Bayer de un RAW10; devuelve el valor 10 bits. */
 static int raw_get(const uint8_t *buf, size_t bufsz, int y, int x) {
@@ -97,28 +97,6 @@ static void box_blur(const float *in, float *out, float *tmp, int radio) {
             int yl = y - radio; if (yl >= 0) { suma -= tmp[(size_t)yl*W + x]; cnt--; }
         }
     }
-}
-
-static int cargar_tono(const char *path, float *lut, int n) {
-    FILE *f = fopen(path, "r");
-    if (!f) return -1;
-    float xs[512], ys[512]; int k = 0;
-    while (k < 512 && fscanf(f, " %f , %f ,", &xs[k], &ys[k]) == 2) k++;
-    fclose(f);
-    if (k < 2) return -1;
-    for (int i = 0; i < n; i++) {
-        float x = (float)i/(n-1), y;
-        if (x <= xs[0]) y = ys[0];
-        else if (x >= xs[k-1]) y = ys[k-1];
-        else { int j=1; while (j<k && xs[j]<x) j++; float t=(x-xs[j-1])/(xs[j]-xs[j-1]); y=ys[j-1]+t*(ys[j]-ys[j-1]); }
-        lut[i]=y;
-    }
-    return 0;
-}
-
-static int cmp_float(const void *a, const void *b) {
-    float x = *(const float *)a, y = *(const float *)b;
-    return (x > y) - (x < y);
 }
 
 int main(int argc, char **argv) {
@@ -224,7 +202,7 @@ int main(int argc, char **argv) {
     float *muestra = malloc(npix*sizeof(float)); size_t nm = 0;
     for (size_t k = 0; k < npix; k += 7) if (lum[k] > 1e-6f) muestra[nm++] = lum[k];
     if (nm < 1000) { fprintf(stderr, "escena sin senal\n"); return 1; }
-    qsort(muestra, nm, sizeof(float), cmp_float);
+    qsort(muestra, nm, sizeof(float), r10_cmpf);
     if (pct_lo < 0) pct_lo = 0; if (pct_lo > 50) pct_lo = 50;
     if (pct_hi < 50) pct_hi = 50; if (pct_hi > 100) pct_hi = 100;
     float p_lo = muestra[(size_t)(nm*pct_lo/100.0f)];
@@ -269,7 +247,7 @@ int main(int argc, char **argv) {
     /* LUT de tono opcional. */
     if (tonefile) {
         static float lut[1024];
-        if (cargar_tono(tonefile, lut, 1024) == 0)
+        if (cam_cargar_tono(tonefile, lut, 1024) == 0)
             for (size_t k = 0; k < npix; k++) { int i=(int)(base[k]*1023); base[k]=lut[i]; }
     }
     /* Pasar de luminancia a RGB conservando las proporciones de radiancia. */
@@ -284,21 +262,13 @@ int main(int argc, char **argv) {
             float s = (l > 1e-6f) ? (l2 / l) : 0.0f;
             float r = accR[k]*s, g = accG[k]*s, b = accB[k]*s;
             if (r > 1) r = 1; if (g > 1) g = 1; if (b > 1) b = 1;
-            dst[x*3+0] = clip8((int)(powf(b, 1.0f/gamma)*255+0.5f));
-            dst[x*3+1] = clip8((int)(powf(g, 1.0f/gamma)*255+0.5f));
-            dst[x*3+2] = clip8((int)(powf(r, 1.0f/gamma)*255+0.5f));
+            dst[x*3+0] = (unsigned char)cam_clip((int)(powf(b, 1.0f/gamma)*255+0.5f), 0, 255);
+            dst[x*3+1] = (unsigned char)cam_clip((int)(powf(g, 1.0f/gamma)*255+0.5f), 0, 255);
+            dst[x*3+2] = (unsigned char)cam_clip((int)(powf(r, 1.0f/gamma)*255+0.5f), 0, 255);
         }
     }
     free(accR); free(accG); free(accB); free(wsum); free(lum); free(base);
-    FILE *f = fopen(out, "wb");
-    if (!f) { perror("fopen"); return 1; }
-    unsigned char hdr[54]={0}; hdr[0]='B'; hdr[1]='M';
-    uint32_t fsz=54+(uint32_t)imgsz; memcpy(hdr+2,&fsz,4);
-    uint32_t off=54; memcpy(hdr+10,&off,4); uint32_t hs=40; memcpy(hdr+14,&hs,4);
-    int32_t ww=W, hh=H; memcpy(hdr+18,&ww,4); memcpy(hdr+22,&hh,4);
-    uint16_t planes=1,bpp=24; memcpy(hdr+26,&planes,2); memcpy(hdr+28,&bpp,2);
-    uint32_t imsz=(uint32_t)imgsz; memcpy(hdr+34,&imsz,4);
-    fwrite(hdr,1,54,f); fwrite(pix,1,imgsz,f); fclose(f);
+    if (cam_escribir_bmp24(out, pix, W, H) != 0) { perror("fopen"); return 1; }
     (void)bufs; (void)sizes; (void)negros;
     printf("hdrraw %dx%d %d exposiciones -> %s\n", W,H,nraw,out);
     return 0;

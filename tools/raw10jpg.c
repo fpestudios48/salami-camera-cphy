@@ -25,24 +25,11 @@
 #include <math.h>
 #include <jpeglib.h>
 #include "raw10.h"
+#include "camlib.h"
 
 #ifndef PERFIL_AWB
-#define PERFIL_AWB "/home/salami/.config/salami/awb.conf"
+#define PERFIL_AWB CAM_PERFIL_AWB
 #endif
-/* Perfil de balance calibrado: /home/salami/.config/salami/awb.conf (kr= kg= kb=). */
-static int leer_perfil(double *kr, double *kg, double *kb) {
-    FILE *f = fopen(PERFIL_AWB, "r");
-    if (!f) return 0;
-    char lin[128]; int vistos = 0;
-    while (fgets(lin, sizeof lin, f)) {
-        double v;
-        if (sscanf(lin, "kr=%lf", &v) == 1) { *kr = v; vistos |= 1; }
-        else if (sscanf(lin, "kg=%lf", &v) == 1) { *kg = v; vistos |= 2; }
-        else if (sscanf(lin, "kb=%lf", &v) == 1) { *kb = v; vistos |= 4; }
-    }
-    fclose(f);
-    return (vistos & 5) == 5;  /* hacen falta kr y kb */
-}
 
 int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.jpg [w] [h] [calidad] [rotacion] [--black N]\n", argv[0]); return 2; }
@@ -65,7 +52,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     double pkr = 1.0, pkg = 1.0, pkb = 1.0;
-    int con_perfil = leer_perfil(&pkr, &pkg, &pkb);
+    int con_perfil = (cam_leer_perfil_awb(PERFIL_AWB, &pkr, &pkg, &pkb) & 5) == 5;
     if (!con_perfil) black = 0;  /* sin perfil, comportamiento historico */
     /* La luma que usa el tono (n, segunda pasada) es DESPUES de WB. Con perfil
      * las ganancias ya se conocen aqui: medir los percentiles en la misma escala.
@@ -109,8 +96,8 @@ int main(int argc, char **argv) {
     if (!mu) return 1;
     size_t k = 0; size_t paso = npix / m; if (!paso) paso = 1;
     for (size_t i = 0; i < npix && k < m; i += paso) mu[k++] = lum[i];
-    qsort(mu, k, sizeof(float), r10_cmpf);
-    float lo = mu[(size_t)(0.01 * (k ? k - 1 : 0))], hi = mu[(size_t)(0.99 * (k ? k - 1 : 0))];
+    float lo = cam_pctil_float(mu, k, 0.01);
+    float hi = cam_pctil_float(mu, k, 0.99);
     if (hi <= lo) hi = lo + 1;
     free(mu); free(lum);
     double kr = sr > 1 ? sg / sr : 1.0, kb = sb > 1 ? sg / sb : 1.0, kg = 1.0;

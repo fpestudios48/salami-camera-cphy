@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include "camlib.h"
 
 static int mediana(unsigned char *v, int n) {
     for (int i = 1; i < n; i++) { int x = v[i], j = i - 1; while (j >= 0 && v[j] > x) { v[j+1] = v[j]; j--; } v[j+1] = x; }
@@ -12,15 +13,11 @@ static int mediana(unsigned char *v, int n) {
 
 int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "uso: %s in.bmp out.bmp\n", argv[0]); return 2; }
-    FILE *f = fopen(argv[1], "rb"); if (!f) { perror("in"); return 1; }
-    unsigned char h[54]; if (fread(h,1,54,f)!=54 || h[0]!='B' || h[1]!='M') return 1;
-    uint32_t off; memcpy(&off,h+10,4); int32_t w,hgt; memcpy(&w,h+18,4); memcpy(&hgt,h+22,4);
-    uint16_t bpp; memcpy(&bpp,h+28,2);
-    if (bpp != 24 || w <= 2 || hgt <= 2) { fprintf(stderr, "solo BMP 24-bit positivo\n"); return 1; }
-    int W=w,H=hgt; int row=(W*3+3)&~3; size_t sz=(size_t)row*H;
-    unsigned char *src=malloc(sz), *dst=malloc(sz), *tmp=malloc(sz);
-    if(!src||!dst||!tmp) return 1;
-    fseek(f,off,SEEK_SET); if(fread(src,1,sz,f)!=sz) return 1; fclose(f);
+    unsigned char h[54]; int W, H; unsigned char *src=NULL;
+    if (cam_leer_bmp24(argv[1], &src, &W, &H, h) != 0 || W <= 2 || H <= 2) { fprintf(stderr, "solo BMP 24-bit positivo\n"); return 1; }
+    int row=(W*3+3)&~3; size_t sz=(size_t)row*H;
+    unsigned char *dst=malloc(sz), *tmp=malloc(sz);
+    if(!dst||!tmp) return 1;
     /* mediana 3x3 por canal, guardando top-down */
     for(int y=0;y<H;y++){
         int sy = H-1-y; (void)sy;

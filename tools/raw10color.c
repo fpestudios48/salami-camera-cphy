@@ -46,8 +46,7 @@
 #include <string.h>
 #include <math.h>
 #include "raw10.h"
-
-static double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
+#include "camlib.h"
 /* La rejilla LSC se guarda por canal (R, G, B). La de la OTP trae uno solo: en ese caso se copia a
  * los tres y se comporta como antes. La del flat-field trae tres y corrige tambien el color de la
  * esquina, que es lo que queda torcido cuando solo se corrige el brillo. */
@@ -725,7 +724,7 @@ int main(int argc, char **argv) {
     kR *= tR; kB *= tB;
     if (!quiet) fprintf(stderr, "awb: kr=%.4f kg=%.4f kb=%.4f (negro=%.0f blanco=%.0f tinte=%.2f,%.2f)\n", kR, kG, kB, black, white, tR, tB);
     /* 3) BMP 24 bits bottom-up, con matriz de color, gamma y niveles fijos */
-    double esc = 255.0 / clampd(white - black, 1, 65535);
+    double esc = 255.0 / cam_clipd(white - black, 1, 65535);
     int fila = (OW * 3 + 3) & ~3;
     size_t imgsz = (size_t)fila * OH;
     unsigned char *pix = calloc(imgsz, 1);
@@ -746,7 +745,7 @@ int main(int argc, char **argv) {
             double b2 = M[6] * r + M[7] * g + M[8] * b;
             double lum = (r2 + g2 + b2) / 3.0;
             r2 = lum + (r2 - lum) * sat; g2 = lum + (g2 - lum) * sat; b2 = lum + (b2 - lum) * sat;
-            double t = clampd(r2 * esc / 255.0, 0, 1), tg = clampd(g2 * esc / 255.0, 0, 1), tb = clampd(b2 * esc / 255.0, 0, 1);
+            double t = cam_clipd(r2 * esc / 255.0, 0, 1), tg = cam_clipd(g2 * esc / 255.0, 0, 1), tb = cam_clipd(b2 * esc / 255.0, 0, 1);
             double e = 1.0 / gamma;
             double ot = pow(t, e), og = pow(tg, e), ob = pow(tb, e);
             if (scurve > 0) {
@@ -774,18 +773,7 @@ int main(int argc, char **argv) {
             dst[x * 3 + 2] = (unsigned char)(ot * 255.0 + 0.5);
         }
     }
-    FILE *f = fopen(argv[2], "wb");
-    if (!f) { perror("fopen"); return 1; }
-    unsigned char hdr[54] = {0};
-    hdr[0] = 'B'; hdr[1] = 'M';
-    uint32_t fsz = (uint32_t)(54 + imgsz); memcpy(hdr + 2, &fsz, 4);
-    uint32_t off = 54; memcpy(hdr + 10, &off, 4);
-    uint32_t hs = 40; memcpy(hdr + 14, &hs, 4);
-    int32_t ww = OW, hh = OH; memcpy(hdr + 18, &ww, 4); memcpy(hdr + 22, &hh, 4);
-    uint16_t planos = 1; memcpy(hdr + 26, &planos, 2);
-    uint16_t bpp = 24; memcpy(hdr + 28, &bpp, 2);
-    memcpy(hdr + 34, &imgsz, 4);
-    fwrite(hdr, 1, 54, f); fwrite(pix, 1, imgsz, f); fclose(f);
+    if (cam_escribir_bmp24(argv[2], pix, OW, OH) != 0) { perror("fopen"); return 1; }
     free(buf); free(raw); free(R); free(G); free(Bl); free(pix);
     return 0;
 }

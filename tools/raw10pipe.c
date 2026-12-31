@@ -22,28 +22,7 @@
 #include <string.h>
 #include <math.h>
 #include "raw10.h"
-
-/* Curva de tono DNG: pares x,y normalizados; se rellena una LUT de 1024. */
-static int cargar_tono(const char *path, float *lut, int n) {
-    FILE *f = fopen(path, "r");
-    if (!f) return -1;
-    float xs[512], ys[512]; int k = 0;
-    while (k < 512 && fscanf(f, " %f , %f ,", &xs[k], &ys[k]) == 2) k++;
-    fclose(f);
-    if (k < 2) return -1;
-    for (int i = 0; i < n; i++) {
-        float x = (float)i / (n - 1), y;
-        if (x <= xs[0]) y = ys[0];
-        else if (x >= xs[k-1]) y = ys[k-1];
-        else {
-            int j = 1; while (j < k && xs[j] < x) j++;
-            float t = (x - xs[j-1]) / (xs[j] - xs[j-1]);
-            y = ys[j-1] + t * (ys[j] - ys[j-1]);
-        }
-        lut[i] = y;
-    }
-    return 0;
-}
+#include "camlib.h"
 
 /* Filtro sigma 5x5 (preserva bordes): promedio de vecinos dentro de +-sigma. */
 static void denoise_sigma(float *R, float *G, float *B, int W, int H, float sigma) {
@@ -97,14 +76,11 @@ static float interp2(const float *g, int cols, int rows, float fx, float fy, int
 }
 
 
-static inline int clip(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
-static inline int bordes(int v, int max) { return v < 0 ? 0 : (v > max ? max : v); }
-
 /* Valor RAW10 en (y,x) con BLC y coordenadas acotadas. */
 static int raw_get(const uint8_t *buf, size_t bufsz, int W, int H, int y, int x, int black) {
     uint16_t px[4];
-    y = bordes(y, H - 1);
-    x = bordes(x, W - 1);
+    y = cam_clip(y, 0, H - 1);
+    x = cam_clip(x, 0, W - 1);
     size_t p = (size_t)y * W + x;
     if ((p / 4) * 5 + 5 > bufsz) return 0;
     r10_unpack(buf, bufsz, p / 4, px);
@@ -289,8 +265,7 @@ int main(int argc, char **argv) {
                 if (l < 8.0f) continue;
                 if (m < cap) lum[m++] = l;
             }
-            qsort(lum, m, sizeof(float), r10_cmpf);
-            float thr = m ? lum[(size_t)(0.85*(m-1))] : 700.0f;
+            float thr = m ? cam_pctil_float(lum, m, 0.85) : 700.0f;
             free(lum);
             double sr = 0, sg = 0, sb = 0; long n = 0;
             for (int y = y0; y < y1; y += 2) for (int x = x0; x < x1; x += 2) {
@@ -324,8 +299,7 @@ int main(int argc, char **argv) {
         }
         if (k < 1000) { free(mu); white = 1023.0f; }
         else {
-            qsort(mu, k, sizeof(float), r10_cmpf);
-            float p = mu[(size_t)(0.999 * (k - 1))];
+            float p = cam_pctil_float(mu, k, 0.999);
             float factor = (p > 1.0f) ? 950.0f / p : 1.0f;
             if (factor > 8.0f) factor = 8.0f;
             for (size_t i = 0; i < npix; i++) { R[i] *= factor; G[i] *= factor; B[i] *= factor; }
@@ -337,15 +311,14 @@ int main(int argc, char **argv) {
 
     float tonelut[1024];
     int usatono = 0;
-    if (tonefile) usatono = cargar_tono(tonefile, tonelut, 1024) == 0;
+    if (tonefile) usatono = cam_cargar_tono(tonefile, tonelut, 1024) == 0;
     if (tonefile && !usatono) fprintf(stderr, "aviso: no puedo leer tono %s\n", tonefile);
     if (white <= 0.0f) {
         size_t paso = npix / 200000; if (!paso) paso = 1;
         float *mu = malloc(200000 * sizeof(float)); size_t k = 0;
         for (size_t i = 0; i < npix && k < 200000; i += paso)
             mu[k++] = 0.299f * R[i] + 0.587f * G[i] + 0.114f * B[i];
-        qsort(mu, k, sizeof(float), r10_cmpf);
-        white = mu[(size_t)(0.999 * (k ? k - 1 : 0))];
+        white = cam_pctil_float(mu, k, 0.999);
         if (white < 1.0f) white = 1023.0f;
         free(mu);
     }
@@ -371,9 +344,9 @@ int main(int argc, char **argv) {
             float rr = ccm[0]*r + ccm[1]*g + ccm[2]*b;
             float gg = ccm[3]*r + ccm[4]*g + ccm[5]*b;
             float bb = ccm[6]*r + ccm[7]*g + ccm[8]*b;
-            rr = rr < 0 ? 0 : (rr > 1 ? 1 : rr);
-            gg = gg < 0 ? 0 : (gg > 1 ? 1 : gg);
-            bb = bb < 0 ? 0 : (bb > 1 ? 1 : bb);
+            rr = (float)cam_clipd(rr, 0, 1);
+            gg = (float)cam_clipd(gg, 0, 1);
+            bb = (float)cam_clipd(bb, 0, 1);
             if (usatono) {
                 rr = tonelut[(int)(rr * 1023.0f)];
                 gg = tonelut[(int)(gg * 1023.0f)];
@@ -388,22 +361,12 @@ int main(int argc, char **argv) {
                     bb = bb < 0.5f ? 0.5f * powf(bb / 0.5f, contrast) : 1.0f - 0.5f * powf((1.0f - bb) / 0.5f, contrast);
                 }
             }
-            dst[x*3+0] = (unsigned char)clip((int)(bb * 255.0f + 0.5f), 0, 255);
-            dst[x*3+1] = (unsigned char)clip((int)(gg * 255.0f + 0.5f), 0, 255);
-            dst[x*3+2] = (unsigned char)clip((int)(rr * 255.0f + 0.5f), 0, 255);
+            dst[x*3+0] = (unsigned char)cam_clip((int)(bb * 255.0f + 0.5f), 0, 255);
+            dst[x*3+1] = (unsigned char)cam_clip((int)(gg * 255.0f + 0.5f), 0, 255);
+            dst[x*3+2] = (unsigned char)cam_clip((int)(rr * 255.0f + 0.5f), 0, 255);
         }
     }
-    FILE *f = fopen(argv[2], "wb");
-    if (!f) { perror("fopen"); return 1; }
-    unsigned char hdr[54] = {0};
-    hdr[0] = 'B'; hdr[1] = 'M';
-    uint32_t fsz = 54 + (uint32_t)imgsz; memcpy(hdr + 2, &fsz, 4);
-    uint32_t off = 54; memcpy(hdr + 10, &off, 4);
-    uint32_t hs = 40; memcpy(hdr + 14, &hs, 4);
-    int32_t ww = W, hh = H; memcpy(hdr + 18, &ww, 4); memcpy(hdr + 22, &hh, 4);
-    uint16_t planes = 1, bpp = 24; memcpy(hdr + 26, &planes, 2); memcpy(hdr + 28, &bpp, 2);
-    uint32_t imsz = (uint32_t)imgsz; memcpy(hdr + 34, &imsz, 4);
-    fwrite(hdr, 1, 54, f); fwrite(pix, 1, imgsz, f); fclose(f);
+    if (cam_escribir_bmp24(argv[2], pix, W, H) != 0) { perror("fopen"); return 1; }
     printf("bmp %dx%d listo (%s)\n", W, H, argv[2]);
     return 0;
 }

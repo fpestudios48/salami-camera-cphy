@@ -8,28 +8,9 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
+#include "camlib.h"
 
 typedef struct { int w, h, stride; unsigned char *px; } img;
-
-static img *leer_bmp(const char *path) {
-    FILE *f = fopen(path, "rb");
-    if (!f) { perror(path); return NULL; }
-    unsigned char hdr[54];
-    if (fread(hdr, 1, 54, f) != 54) { fclose(f); return NULL; }
-    if (hdr[0] != 'B' || hdr[1] != 'M') { fclose(f); return NULL; }
-    int w = *(int32_t*)(hdr+18), h = *(int32_t*)(hdr+22);
-    int bpp = *(uint16_t*)(hdr+28);
-    if (bpp != 24) { fprintf(stderr, "%s: solo BMP 24-bit\n", path); fclose(f); return NULL; }
-    img *im = malloc(sizeof(img));
-    im->w = w; im->h = h; im->stride = (w*3+3)&~3;
-    im->px = malloc((size_t)im->stride * h);
-    if (!im->px) { fclose(f); return NULL; }
-    fseek(f, 54, SEEK_SET);
-    size_t n = fread(im->px, 1, (size_t)im->stride*h, f);
-    fclose(f);
-    if (n != (size_t)im->stride*h) return NULL;
-    return im;
-}
 
 static unsigned char *px(img *im, int x, int y) { return im->px + (size_t)(im->h-1-y)*im->stride + x*3; }
 
@@ -55,8 +36,14 @@ int main(int argc, char **argv) {
     int n = argc - 2;
     img **ims = calloc(n, sizeof(img*));
     for (int i = 0; i < n; i++) {
-        ims[i] = leer_bmp(argv[i+2]);
+        unsigned char *px; int w, h;
+        if (cam_leer_bmp24(argv[i+2], &px, &w, &h, NULL) != 0) {
+            fprintf(stderr, "%s: no es BMP 24-bit valido\n", argv[i+2]);
+            return 1;
+        }
+        ims[i] = malloc(sizeof(img));
         if (!ims[i]) return 1;
+        ims[i]->w = w; ims[i]->h = h; ims[i]->stride = (w*3+3)&~3; ims[i]->px = px;
         if (ims[i]->w != ims[0]->w || ims[i]->h != ims[0]->h) { fprintf(stderr, "tamanos distintos\n"); return 1; }
     }
     int w = ims[0]->w, h = ims[0]->h;
@@ -80,17 +67,7 @@ int main(int argc, char **argv) {
             o[2] = (unsigned char)(r < 0 ? 0 : (r > 255 ? 255 : r));
         }
     }
-    FILE *f = fopen(argv[1], "wb");
-    if (!f) { perror("fopen"); return 1; }
-    unsigned char hdr[54] = {0};
-    hdr[0]='B'; hdr[1]='M';
-    uint32_t fsz = 54 + (uint32_t)stride*h; memcpy(hdr+2,&fsz,4);
-    uint32_t off=54; memcpy(hdr+10,&off,4);
-    uint32_t hs=40; memcpy(hdr+14,&hs,4);
-    int32_t ww=w, hh=h; memcpy(hdr+18,&ww,4); memcpy(hdr+22,&hh,4);
-    uint16_t planes=1, bpp=24; memcpy(hdr+26,&planes,2); memcpy(hdr+28,&bpp,2);
-    uint32_t imsz=(uint32_t)stride*h; memcpy(hdr+34,&imsz,4);
-    fwrite(hdr,1,54,f); fwrite(out,1,(size_t)stride*h,f); fclose(f);
+    if (cam_escribir_bmp24(argv[1], out, w, h) != 0) { perror("fopen"); return 1; }
     printf("hdrfuse %dx%d con %d exposiciones -> %s\n", w, h, n, argv[1]);
     return 0;
 }

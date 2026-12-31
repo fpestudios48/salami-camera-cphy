@@ -13,13 +13,14 @@
 #include <sys/mman.h>
 #include <linux/videodev2.h>
 #include <jpeglib.h>
+#include "raw10.h"
+#include "camlib.h"
 
 static int fd; static unsigned char *buf[8]; static size_t buflen[8];
 /* Balance de blancos temporal: evita que el color salte de una escena a otra
  * y mantiene las ganancias buenas al mover la camara. */
 static double g_kr = 1.0, g_kb = 1.0; static int g_init = 0;
 static int xioctl(int r, unsigned long req, void *arg){int v;do{v=ioctl(r,req,arg);}while(v<0&&errno==EINTR);return v;}
-static int cmp(const void *a,const void *b){float x=*(const float*)a,y=*(const float*)b;return (x>y)-(x<y);}
 static void jpeg_write(const unsigned char *rgb,int W,int H,const char *ruta){
     struct jpeg_compress_struct c; struct jpeg_error_mgr e; FILE *f=fopen(ruta,"wb"); if(!f)return;
     c.err=jpeg_std_error(&e); jpeg_create_compress(&c); jpeg_stdio_dest(&c,f);
@@ -79,7 +80,7 @@ int main(int argc,char **argv){
         double mr=sr/npix, mg=sg/npix, mb=sb/npix; if(mr<1)mr=1; if(mg<1)mg=1; if(mb<1)mb=1;
         size_t m=20000; if(npix<m)m=npix; size_t k=0,paso=npix/m; if(!paso)paso=1;
         for(size_t i=0;i<npix&&k<m;i+=paso)mu[k++]=(rr[i]+gg[i]+bb[i])/3.0;
-        qsort(mu,k,sizeof(float),cmp);
+        qsort(mu,k,sizeof(float),r10_cmpf);
         double lo=mu[(size_t)(0.01*(k?k-1:0))], hi=mu[(size_t)(0.995*(k?k-1:0))];
         if(hi<=lo)hi=lo+1;
         double kr=mg/mr, kb=mg/mb;
@@ -99,8 +100,10 @@ int main(int argc,char **argv){
         else {kr=1.0;kb=1.0;}
         if(sat>npix/100){kr=0.5*kr+0.5;kb=0.5*kb+0.5;}
         if(mg<40){kr=1.0;kb=1.0;}
-        FILE *pf=fopen("/home/salami/.config/salami/awb.conf","r");
-        if(pf){double a=0,bv=0;char l[128];while(fgets(l,sizeof l,pf)){if(sscanf(l,"kr=%lf",&a)==1)kr=a;else if(sscanf(l,"kb=%lf",&bv)==1)kb=bv;}fclose(pf);}
+        {double pkr=kr, pkg=1.0, pkb=kb;
+         int vistos=cam_leer_perfil_awb(CAM_PERFIL_AWB, &pkr, &pkg, &pkb);
+         if (vistos & 1) kr = pkr;
+         if (vistos & 4) kb = pkb;}
         if(!g_init){g_kr=kr;g_kb=kb;g_init=1;}
         else {g_kr=0.80*g_kr+0.20*kr; g_kb=0.80*g_kb+0.20*kb;}
         kr=g_kr; kb=g_kb;

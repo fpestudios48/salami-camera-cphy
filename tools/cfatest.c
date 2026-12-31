@@ -7,6 +7,7 @@
 #include <string.h>
 #include <math.h>
 #include "raw10.h"
+#include "camlib.h"
 
 static int W, H, black = 4;
 static float wbg[3] = {1.0f, 1.0f, 1.0f};
@@ -19,20 +20,6 @@ static inline int color_at(int y, int x, int pat) {
     case 2: return (py == 0 && px == 0) ? 1 : (py == 0 && px == 1) ? 0 : (py == 1 && px == 0) ? 2 : 1; /* GRBG */
     default: return (py == 0 && px == 0) ? 1 : (py == 0 && px == 1) ? 2 : (py == 1 && px == 0) ? 0 : 1; /* GBRG */
     }
-}
-
-static void escribir_bmp(const char *path, unsigned char *pix, int fila, int w, int h) {
-    FILE *f = fopen(path, "wb");
-    if (!f) { perror(path); return; }
-    unsigned char hdr[54] = {0};
-    hdr[0]='B'; hdr[1]='M';
-    uint32_t fsz = 54 + (uint32_t)fila*h; memcpy(hdr+2,&fsz,4);
-    uint32_t off = 54; memcpy(hdr+10,&off,4);
-    uint32_t hs = 40; memcpy(hdr+14,&hs,4);
-    int32_t ww=w, hh=h; memcpy(hdr+18,&ww,4); memcpy(hdr+22,&hh,4);
-    uint16_t pl=1, bpp=24; memcpy(hdr+26,&pl,2); memcpy(hdr+28,&bpp,2);
-    uint32_t isz=(uint32_t)fila*h; memcpy(hdr+34,&isz,4);
-    fwrite(hdr,1,54,f); fwrite(pix,1,(size_t)fila*h,f); fclose(f);
 }
 
 int main(int argc, char **argv) {
@@ -77,7 +64,7 @@ int main(int argc, char **argv) {
             }
         }
         char path[256]; snprintf(path, sizeof path, "%s-%d.bmp", argv[2], pat);
-        escribir_bmp(path, pix, fila, W, H);
+        if (cam_escribir_bmp24(path, pix, W, H) != 0) perror(path);
         printf("%s (patron %d)\n", path, pat);
     }
     return 0;

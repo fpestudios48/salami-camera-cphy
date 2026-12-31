@@ -18,4 +18,6 @@ bmp-thumb
 raw10dng
 afscan
 expostab
+camlib.o
+libcam.a
 __pycache__/

@@ -4,11 +4,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
-
-static int unpack(const unsigned char *b, uint16_t *p) {
-    p[0]=(b[0]<<2)|((b[4]>>6)&3); p[1]=(b[1]<<2)|((b[4]>>4)&3);
-    p[2]=(b[2]<<2)|((b[4]>>2)&3); p[3]=(b[3]<<2)|(b[4]&3); return 0;
-}
+#include "raw10.h"
 
 int main(int argc, char **argv) {
     if (argc < 4) { fprintf(stderr, "uso: %s in.raw N out.raw\n", argv[0]); return 2; }
@@ -25,7 +21,7 @@ int main(int argc, char **argv) {
     for (int n=0;n<N;n++) {
         if (fread(in,1,frame,f)!=frame) return 1;
         for (size_t g=0; g<frame/5; g++) {
-            uint16_t p[4]; unpack(in+g*5,p);
+            uint16_t p[4]; r10_unpack(in, frame, g, p);
             for(int k=0;k<4;k++) acc[g*4+k]+=p[k];
         }
     }

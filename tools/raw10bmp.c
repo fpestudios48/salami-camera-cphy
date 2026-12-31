@@ -17,28 +17,9 @@
 #include <string.h>
 #include <math.h>
 #include "raw10.h"
+#include "camlib.h"
 
 #define NBIN 1024
-
-static double pctil(const long *h, long total, double p) {
-    long acc = 0, obj = (long)(total * p);
-    for (int i = 0; i < NBIN; i++) { acc += h[i]; if (acc >= obj) return (double)i; }
-    return NBIN - 1;
-}
-
-static int leer_perfil(double *kr, double *kg, double *kb) {
-    FILE *f = fopen("/home/salami/.config/salami/awb.conf", "r");
-    if (!f) return 0;
-    char lin[128]; int vistos = 0;
-    while (fgets(lin, sizeof lin, f)) {
-        double v;
-        if (sscanf(lin, "kr=%lf", &v) == 1) { *kr = v; vistos |= 1; }
-        else if (sscanf(lin, "kg=%lf", &v) == 1) { *kg = v; vistos |= 2; }
-        else if (sscanf(lin, "kb=%lf", &v) == 1) { *kb = v; vistos |= 4; }
-    }
-    fclose(f);
-    return (vistos & 5) == 5;  /* hacen falta kr y kb */
-}
 
 int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "uso: %s in.raw out.bmp [w] [h] [bloque]\n", argv[0]); return 2; }
@@ -61,9 +42,9 @@ int main(int argc, char **argv) {
     float *G = malloc(npix * sizeof(float));
     float *Bl = malloc(npix * sizeof(float));
     if (!R || !G || !Bl) return 1;
-    long *hr = calloc(NBIN, sizeof(long));
-    long *hg = calloc(NBIN, sizeof(long));
-    long *hb = calloc(NBIN, sizeof(long));
+    unsigned long *hr = calloc(NBIN, sizeof(unsigned long));
+    unsigned long *hg = calloc(NBIN, sizeof(unsigned long));
+    unsigned long *hb = calloc(NBIN, sizeof(unsigned long));
     if (!hr || !hg || !hb) return 1;
 
     uint16_t px[4];
@@ -99,7 +80,7 @@ int main(int argc, char **argv) {
         if (b >= 0 && b < NBIN) hb[b]++;
     }
     long tot = (long)npix;
-    double pr = pctil(hr, tot, 0.001), pg = pctil(hg, tot, 0.001), pb = pctil(hb, tot, 0.001);
+    double pr = cam_pctil_hist(hr, NBIN, tot, 0.001), pg = cam_pctil_hist(hg, NBIN, tot, 0.001), pb = cam_pctil_hist(hb, NBIN, tot, 0.001);
     double black = pr < pg ? (pr < pb ? pr : pb) : (pg < pb ? pg : pb);
     if (black < 0) black = 0;
     if (black > 200) black = 200;
@@ -110,7 +91,7 @@ int main(int argc, char **argv) {
     }
     /* estadisticas */
     double sumr = 0, sumg = 0, sumb = 0;
-    memset(hr, 0, NBIN * sizeof(long)); memset(hg, 0, NBIN * sizeof(long)); memset(hb, 0, NBIN * sizeof(long));
+    memset(hr, 0, NBIN * sizeof(unsigned long)); memset(hg, 0, NBIN * sizeof(unsigned long)); memset(hb, 0, NBIN * sizeof(unsigned long));
     for (size_t i = 0; i < npix; i++) {
         int r = (int)(R[i] > NBIN - 1 ? NBIN - 1 : R[i]);
         int g = (int)(G[i] > NBIN - 1 ? NBIN - 1 : G[i]);
@@ -122,7 +103,7 @@ int main(int argc, char **argv) {
     if (mr < 1) mr = 1;
     if (mg < 1) mg = 1;
     if (mb < 1) mb = 1;
-    double wr = pctil(hr, tot, 0.995), wg = pctil(hg, tot, 0.995), wb = pctil(hb, tot, 0.995);
+    double wr = cam_pctil_hist(hr, NBIN, tot, 0.995), wg = cam_pctil_hist(hg, NBIN, tot, 0.995), wb = cam_pctil_hist(hb, NBIN, tot, 0.995);
     if (wr < 1) wr = 1;
     if (wg < 1) wg = 1;
     if (wb < 1) wb = 1;
@@ -161,7 +142,7 @@ int main(int argc, char **argv) {
     if (wg < 40.0) { kr = 1.0; kg = 1.0; kb = 1.0; }
     else if (wg < 120.0) { kr = 0.5 * kr + 0.5; kb = 0.5 * kb + 0.5; }
     double prf = 1.0, pgf = 1.0, pbf = 1.0;
-    if (leer_perfil(&prf, &pgf, &pbf)) { kr = prf; kg = pgf; kb = pbf; }
+    if ((cam_leer_perfil_awb(CAM_PERFIL_AWB, &prf, &pgf, &pbf) & 5) == 5) { kr = prf; kg = pgf; kb = pbf; }
     if (kr < 0.4) kr = 0.4;
     if (kr > 3.0) kr = 3.0;
     if (kb < 0.4) kb = 0.4;
@@ -212,20 +193,7 @@ int main(int argc, char **argv) {
             dst[x * 3 + 2] = (unsigned char)rr;
         }
     }
-    FILE *f = fopen(argv[2], "wb");
-    if (!f) { perror("fopen"); return 1; }
-    unsigned char hdr[54] = {0};
-    hdr[0] = 'B'; hdr[1] = 'M';
-    uint32_t fsz = 54 + (uint32_t)imgsz;
-    memcpy(hdr + 2, &fsz, 4);
-    uint32_t off = 54; memcpy(hdr + 10, &off, 4);
-    uint32_t hs = 40; memcpy(hdr + 14, &hs, 4);
-    int32_t ww = OW, hh = OH;
-    memcpy(hdr + 18, &ww, 4); memcpy(hdr + 22, &hh, 4);
-    uint16_t planes = 1, bpp = 24;
-    memcpy(hdr + 26, &planes, 2); memcpy(hdr + 28, &bpp, 2);
-    uint32_t imsz = (uint32_t)imgsz; memcpy(hdr + 34, &imsz, 4);
-    fwrite(hdr, 1, 54, f); fwrite(pix, 1, imgsz, f); fclose(f);
+    if (cam_escribir_bmp24(argv[2], pix, OW, OH) != 0) { perror("fopen"); return 1; }
     fprintf(stderr, "awb: black=%.0f kr=%.3f kb=%.3f blanco=%.0f\n", black, kr, kb, blanco);
     fprintf(stderr, "dbg: wg=%.1f wr=%.1f wb=%.1f mr=%.1f mg=%.1f mb=%.1f sat=%ld cnt=%ld npix=%zu\n",
             wg, wr, wb, mr, mg, mb, saturados, cuenta, npix);

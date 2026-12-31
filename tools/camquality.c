@@ -31,6 +31,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <linux/videodev2.h>
+#include "camlib.h"
 
 #define W 4096
 #define H 3072
@@ -71,20 +72,9 @@ typedef struct {
 	long nsamp;                  /* bloques 2x2 muestreados */
 } q_t;
 
-static double pct(const unsigned *h, long n, double q)
-{
-	long target = (long)(n * q);
-	long acc = 0;
-	for (int i = 0; i < 1024; i++) {
-		acc += h[i];
-		if (acc >= target) return i;
-	}
-	return 1023;
-}
-
 static void quant(const uint8_t *f, int rx, int ry, int rw, int rh, q_t *q)
 {
-	static unsigned h[5][1024];
+	static unsigned long h[5][1024];
 	memset(q, 0, sizeof *q);
 	memset(h, 0, sizeof h);
 	if (rx < 0) rx = 0;
@@ -112,11 +102,11 @@ static void quant(const uint8_t *f, int rx, int ry, int rw, int rh, q_t *q)
 	if (!n) return;
 	for (int c = 0; c < 4; c++) {
 		q->mean[c] = sum[c] / n;
-		q->p50[c] = pct(h[c], n, 0.50);
-		q->p999[c] = pct(h[c], n, 0.999);
+		q->p50[c] = cam_pctil_hist(h[c], 1024, n, 0.50);
+		q->p999[c] = cam_pctil_hist(h[c], 1024, n, 0.999);
 	}
-	q->luma_p50 = pct(h[4], n, 0.50);
-	q->luma_p999 = pct(h[4], n, 0.999);
+	q->luma_p50 = cam_pctil_hist(h[4], 1024, n, 0.50);
+	q->luma_p999 = cam_pctil_hist(h[4], 1024, n, 0.999);
 	q->sat_pct = 100.0 * sat / (4.0 * n);
 }
 

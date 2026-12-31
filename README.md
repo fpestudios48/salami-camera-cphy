@@ -20,11 +20,11 @@ DT snippet and host RAW10/AF/HDR tools. Capture userland lives in `salami-shell`
 
 - `patches/`: six patches; order and notes in `patches/README.md`.
 - `dtb/camera-nodes-snippet.dts`, `sm8550-oneplus-salami.dts`: DT reference.
-- `tools/`: `raw10*.c`, `raw10color`, `camquality`, `bmp-thumb`, AF/HDR/DNG helpers,
-  `rotate24.py`, `mkavi.py`, `capturar-hdr-raws`, `test-herramientas.sh`; `salami-*` scripts in `salami-shell`.
+- `tools/`: `raw10*.c`, `raw10color`, `camquality`, `bmp-thumb`, `camlib.c`/`camlib.h` (common helpers),
+  AF/HDR/DNG helpers, `build.sh`, `rotate24.py`, `mkavi.py`, `capturar-hdr-raws`, `test-herramientas.sh`; `salami-*` scripts in `salami-shell`.
 - `docs/`: evidence, IMX890 power-rail note, historical daily-kernel recipe.
 - `SHA256SUMS`: hashes of all tracked files; `sha256sum -c SHA256SUMS`.
 
-Build: `cd tools && make && make check` (C compiler, Linux headers, libjpeg, python3;
-numpy/Pillow for optional Python helpers); `make install` installs binaries plus
-`rotate24`, `mkavi.py` and `capturar-hdr-raws`. Mixed licence: userland `tools/` and docs AGPL-3.0-or-later; kernel patches and DTS GPL-2.0-only (see NOTICE). Only `boot_b` is touched.
+Build: `tools/build.sh` is the canonical entry (it runs `make`; `check`/`test` run the tests,
+`install` installs binaries plus `rotate24`, `mkavi.py` and `capturar-hdr-raws`, `clean` removes
+generated files; needs C compiler, Linux headers, libjpeg, python3, numpy/Pillow optional). Mixed licence: userland `tools/` and docs AGPL-3.0-or-later; kernel patches and DTS GPL-2.0-only (see NOTICE). Only `boot_b` is touched.

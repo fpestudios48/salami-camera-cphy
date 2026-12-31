@@ -13,17 +13,19 @@
   supplies and the C-PHY lock; evidence under `docs/evidence/`.
 - `docs/DAILY-KERNEL-2026-12-03.md` - historical daily-kernel recipe; the
   artifacts and `config-build.txt` it names are not part of this repository.
-- `tools/` - AGPL-3.0-or-later C/Python sources and bench scripts. The camera userland the
-  `salami-shell` scripts call is here: `raw10*.c` (`raw10bmp`, `raw10jpg`,
-  `raw10pipe`, `raw10preview`, `raw10avg`, `raw10dng`), `raw10color` (AWB, LSC,
-  CCM, gamma, S-curve), `camquality` (p99.9/p50/fp50 stats and capture),
-  `bmp-thumb` (gallery thumbnails), AF (`afavg`, `afscan`), HDR (`hdrraw`,
-  `hdrfuse`, `exposcan`, `expostab`), `lscgen`, `cfatest`, `eepromdump`,
-  `rotate24.py`, `mkavi.py`, `capturar-hdr-raws` and the optional Python helpers
-  (`awb-scan.py`, `ccm-scan.py`, `chromatix30.py`, `eeprom-otp.py`,
-  `eval-camara.py`, `raw10dng.py`). `make install` installs the C binaries,
-  `rotate24`, `mkavi.py` and `capturar-hdr-raws` under `PREFIX/bin`; binaries are
-  not versioned. The `salami-*` capture scripts live in `salami-shell`.
+- `tools/` - AGPL-3.0-or-later C/Python sources and bench scripts. Common C helpers
+  live in `camlib.c`/`camlib.h` (24-bit BMP I/O, AWB profile, tone curve, percentiles,
+  clamps); `build.sh` is the canonical build entry (`all|check|test|install|clean` over
+  `make`). The camera userland the `salami-shell` scripts call is here: `raw10*.c`
+  (`raw10bmp`, `raw10jpg`, `raw10pipe`, `raw10preview`, `raw10avg`, `raw10dng`),
+  `raw10color` (AWB, LSC, CCM, gamma, S-curve), `camquality` (p99.9/p50/fp50 stats and
+  capture), `bmp-thumb` (gallery thumbnails), AF (`afavg`, `afscan`), HDR (`hdrraw`,
+  `hdrfuse`, `exposcan`, `expostab`), `lscgen`, `cfatest`, `eepromdump`, `rotate24.py`,
+  `mkavi.py`, `capturar-hdr-raws` and the optional Python helpers (`awb-scan.py`,
+  `ccm-scan.py`, `chromatix30.py`, `eeprom-otp.py`, `eval-camara.py`, `raw10dng.py`).
+  `tools/build.sh install` (or `make install`) installs the C binaries, `rotate24`,
+  `mkavi.py` and `capturar-hdr-raws` under `PREFIX/bin`; binaries are not versioned.
+  The `salami-*` capture scripts live in `salami-shell`.
 - `SHA256SUMS` - hashes of every tracked file except itself; verify from the
   repository root with `sha256sum -c SHA256SUMS`.
 

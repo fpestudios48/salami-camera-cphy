@@ -20,7 +20,7 @@ trap 'if [ "$LIMPIAR" = 1 ]; then rm -rf "$TMP"; fi' EXIT
 W=64; H=48
 CC=${CC:-cc}
 for t in raw10dng raw10bmp raw10pipe raw10color camquality bmp-thumb; do
-    $CC -O2 -I "$DIR" -o "$TMP/$t" "$DIR/$t.c" -lm
+    $CC -O2 -I "$DIR" -o "$TMP/$t" "$DIR/$t.c" "$DIR/camlib.c" -lm
 done
 RAW="$TMP/test.raw"
 python3 - "$RAW" "$W" "$H" <<'PY'
